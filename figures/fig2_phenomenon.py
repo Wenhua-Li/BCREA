@@ -1,23 +1,25 @@
 # -*- coding: utf-8 -*-
-"""Fig.2 现象图：名义等价 ≠ 鲁棒等价（v3 正式批次）。
+"""Fig.2 名义目标相同的方案在能力退化下的差异（v3 正式批次）。
 
-图级主张：名义目标上等价的方案池在预算化降级下系统性分化，名义排名对最坏情形近乎无信息。
+图级主张：名义目标相同的方案池在预算约束的能力退化下出现不同最坏结果，名义排名无法区分这些方案。
 数据契约（v3 scans 任务，每实例每方法每种子一份 JSON；**不是 npz**）：
 - 输入：style.require_batch()/"scans"/<method_prefix>_<instance>_s<seed>.json，
-  前缀换算见 io.METHOD_PREFIX；主工作点 cells.d30_g2（δ=0.3、Γ=2，66 模式）：
-  objsS（66×200 方案×模式质量）、deg（逐方案最坏退化）、nominal.eq_idx（等价带成员下标）。
+  前缀换算见 io.METHOD_PREFIX；主要设置 cells.d30_g2（δ=0.3、Γ=2，66 个实现）：
+  objsS（66×200 个实现—方案目标值）、deg（逐方案最坏退化）、nominal.eq_idx（容差带成员下标）。
 - 面板：
-  (a) gen100_conc_01 / s01 / nominal 池：66 模式 × 16 个等价带方案热图
-      （方案按最坏值降序等距抽取，端点即全局最优/最差，不做挑选）；模式按展示方案上的
+  (a) gen100_conc_01 / s01 / nominal 池：66 实现 × 16 个容差带方案热图
+      （方案按最坏值降序等距抽取，端点即全局最优/最差，不做挑选）；实现按展示方案上的
       均值排序（良性 → 严酷）；
-  (b) 三规模 nominal 池带内成员的逐方案 Δ=objs0−min_s f_s(x) 分布（violin：
-      160/70/70 个 run、7,680/6,720/14,000 个方案值；轴旁 n=run 数）；
-      名义全并列比例取 20261013_v3_analysis/v3_phenomenon_scale.csv 的 share_nominal_all_tied；
-  (c) 名义池整池 RC 与最优单解 WC 的差距 rc_full_pool − best_single_wc（逐 run 点 + 中位杠
+  (b) 三规模 nominal 池容差带的**逐 run 相对离散度** rel_spread（%，每个实例—种子对一个点，
+      中位杠 + IQR；轴旁 n=run 数）：与 Table III 的 rel. spread 同一统计量，直接对应
+      正文"离散度随规模与几何变化"的论断；点标记区分实例族（o=基准实例、方块=集中、
+      三角=分散，分散为空心）；数据 20261013_v3_analysis/v3_phenomenon.csv；
+      名义全并列比例取 v3_phenomenon_scale.csv 的 share_nominal_all_tied（图注报告）；
+  (c) 名义池整池 RC 与最优单方案最坏目标值的差距 rc_full_pool − best_single_wc（逐 run 点 + 中位杠
       + IQR），源 20261013_v3_analysis/v3_rc.csv（method=nominal）。
 - 统计：中位数+IQR；抖动用黄金角确定性序列（重跑逐点一致，不用随机数）；
   n 标在轴旁，图注沿用脚本打印的计数。
-运行：py -3.11 code/figure/fig2_phenomenon.py
+运行：py -3.11 figures/fig2_phenomenon.py
 """
 import style
 style.apply()
@@ -64,19 +66,15 @@ def load_panel_a() -> dict:
 
 def load_panel_b() -> dict:
     phen = io.load_analysis("v3_phenomenon_scale").set_index("n_target")
+    raw = io.load_analysis("v3_phenomenon")
     out = {}
     for n in io.SCALES:
-        vals, n_run = [], 0
-        for inst in io.instances(n):
-            for seed in io.SEEDS:
-                arr = io.scan_arrays(io.load_scan("nominal_kcea", inst, seed), CELL)
-                vals.append(arr["deg"][arr["eq_idx"]])
-                n_run += 1
-        v = np.concatenate(vals)
+        s = raw[raw.n_target == n]
         out[n] = {
-            "deg": v, "n_run": n_run, "n_plan": int(v.size),
+            "runs": s,
+            "n_run": int(len(s)),
             "tied": float(phen.loc[n, "share_nominal_all_tied"]),
-            "median": float(np.median(v)),
+            "median": float(s.rel_spread.median() * 100.0),
         }
     return out
 
@@ -95,7 +93,7 @@ def panel_heatmap(ax, fig, d: dict):
     ax.set_xticklabels(["benign", "severe"])
     ax.set_yticks([0, N_SHOW - 1])
     ax.set_yticklabels(["robust", "fragile"])
-    ax.set_xlabel("degradation mode $u$")
+    ax.set_xlabel("uncertainty realization $u$")
     ax.set_ylabel("plans (nominally equal)")
     ax.tick_params(length=0)
     ax.grid(False)
@@ -112,40 +110,41 @@ def panel_heatmap(ax, fig, d: dict):
     # 注意 imshow(origin="upper") 的 y 轴是反的：y=0 在顶部
     ax.text(x_br + 1.0, 0, f"{top:.1f}", fontsize=8, va="center", ha="left")
     ax.text(x_br + 1.0, N_SHOW - 1, f"{bot:.1f}", fontsize=8, va="center", ha="left")
-    ax.text(x_br + 1.0, (N_SHOW - 1) / 2, f"$\\Delta${top - bot:.1f}", fontsize=8,
-            va="center", ha="left", color=C["vermillion"])
 
     cb = fig.colorbar(im, ax=ax, fraction=0.05, pad=0.07, aspect=18)
-    cb.set_label("$f_u(x)$", fontsize=8)
+    cb.set_label("$f_u(x)$ (expected destroyed targets)", fontsize=8)
+    cb.ax.yaxis.set_label_position("left")
+    cb.ax.yaxis.set_ticks_position("left")
     cb.ax.tick_params(labelsize=8)
     cb.outline.set_linewidth(0.4)
     style.panel_tag(ax, "(a)", dx=-0.13, dy=1.02)
 
 
-def panel_violin(ax, d: dict):
+def panel_spread(ax, d: dict):
+    markers = {"conc": "s", "disp": "^", "na": "o"}
     positions = np.arange(len(io.SCALES))
-    data = [d[n]["deg"] for n in io.SCALES]
-    colors = [style.SCALE[n]["color"] for n in io.SCALES]
-    parts = ax.violinplot(data, positions=positions, widths=0.72,
-                          showextrema=False, showmedians=False)
-    for body, col in zip(parts["bodies"], colors):
-        body.set_facecolor(col)
-        body.set_edgecolor(col)
-        body.set_alpha(0.30)
-        body.set_linewidth(0.8)
-    for i, (v, col) in enumerate(zip(data, colors)):
+    for i, n in enumerate(io.SCALES):
+        runs = d[n]["runs"]
+        col = style.SCALE[n]["color"]
+        v = runs.rel_spread.to_numpy(float) * 100.0
+        x = i + 0.17 * np.sin(np.arange(len(runs)) * 2.39996323)
+        for fam, marker in markers.items():
+            sel = (runs.spread == fam).to_numpy()
+            if not sel.any():
+                continue
+            ax.plot(x[sel], v[sel], ls="", marker=marker, ms=2.4, mew=0.6,
+                    mfc="white" if fam == "disp" else col, mec=col, alpha=0.75, zorder=2)
         q25, q50, q75 = np.quantile(v, [0.25, 0.5, 0.75])
-        ax.plot([i, i], [q25, q75], color=col, lw=2.6, solid_capstyle="butt", zorder=3)
-        ax.plot(i, q50, marker="o", ms=4.0, mfc="white", mec=col, mew=1.0, zorder=4)
-    ax.text(0.5, 0.985, "tied: " + "/".join(
-        f"{d[n]['tied'] * 100:.1f}".rstrip("0").rstrip(".") for n in io.SCALES) + "%",
-        transform=ax.transAxes, fontsize=8, ha="center", va="top")
+        ax.plot([i - 0.24, i - 0.24], [q25, q75], color="#333333", lw=2.0,
+                solid_capstyle="butt", zorder=3)
+        ax.plot([i - 0.40, i - 0.08], [q50, q50], color="#000000", lw=1.8,
+                solid_capstyle="butt", zorder=4)
     ax.set_xticks(positions)
     ax.set_xticklabels([f"{n}\n$n$={d[n]['n_run']}" for n in io.SCALES])
     ax.set_xlim(-0.6, len(io.SCALES) - 0.4)
-    ax.set_ylim(0, max(float(np.max(v)) for v in data) * 1.35)
+    ax.set_ylim(0, max(float(d[n]["runs"].rel_spread.max()) for n in io.SCALES) * 115.0)
     ax.set_xlabel("targets $N$")
-    ax.set_ylabel("per-plan loss $\\Delta$ (targets)")
+    ax.set_ylabel("rel. spread within the band (%)")
     style.panel_tag(ax, "(b)")
 
 
@@ -165,14 +164,14 @@ def panel_gap(ax, d: dict):
         ax.plot([i - 0.30, i + 0.30], [q50, q50], color="#000000", lw=2.2,
                 solid_capstyle="butt", zorder=4)
     ax.axhline(0.0, color=C["grey"], lw=style.LW_REF, ls="--", zorder=1)
-    ax.text(0.5, 0.985, "med: " + "/".join(f"{m:.2f}" for m in medians),
+    ax.text(0.5, 0.985, "median: " + "/".join(f"{m:.2f}" for m in medians),
             transform=ax.transAxes, fontsize=8, ha="center", va="top")
     ax.set_xticks(positions)
     ax.set_xticklabels([f"{n}\n$n$={d[n].size}" for n in io.SCALES])
     ax.set_xlim(-0.6, len(io.SCALES) - 0.4)
     ax.set_ylim(-0.05, max(float(np.max(d[n])) for n in io.SCALES) * 1.35)
     ax.set_xlabel("targets $N$")
-    ax.set_ylabel("pool RC $-$ best WC (targets)")
+    ax.set_ylabel("pool RC $-$ best single plan (expected destroyed targets)")
     style.panel_tag(ax, "(c)")
 
 
@@ -190,7 +189,7 @@ def main():
     ax_b = fig.add_subplot(gs[0, 1])
     ax_c = fig.add_subplot(gs[0, 2])
     panel_heatmap(ax_a, fig, a)
-    panel_violin(ax_b, b)
+    panel_spread(ax_b, b)
     panel_gap(ax_c, c)
 
     require_matplotlib_panel_alignment(
@@ -204,8 +203,11 @@ def main():
           f"worst-case {float(a['wc_all'].min()):.2f}-{float(a['wc_all'].max()):.2f} "
           f"(span {a['span']:.2f})")
     for n in io.SCALES:
-        print(f"[fig2] (b) N={n}: runs={b[n]['n_run']} plans={b[n]['n_plan']} "
-              f"tied={b[n]['tied'] * 100:.1f}% median={b[n]['median']:.2f} "
+        runs = b[n]["runs"]
+        geo = runs.groupby("spread").rel_spread.median() * 100.0
+        print(f"[fig2] (b) N={n}: runs={b[n]['n_run']} "
+              f"tied={b[n]['tied'] * 100:.1f}% median rel. spread={b[n]['median']:.1f}% "
+              f"by geometry={ {k: round(v, 1) for k, v in geo.items()} } "
               f"| (c) median gap={np.median(c[n]):.2f} "
               f"share>0={np.mean(c[n] > 1e-9) * 100:.1f}%")
 

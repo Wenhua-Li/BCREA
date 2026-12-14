@@ -1,13 +1,14 @@
-"""v3 正式实验：解池 × 预算式扰动扫描 → 鲁棒度量 JSON。
+"""候选池 × 公共评估网格：生成鲁棒性度量 JSON。
 
-一次调用 = 一个 (场景, 解池) 跑给定的 δ 列表 × Γ 列表；同 (δ,Γ,场景文件,scen_seed)
-的扰动场景采样跨解池种子确定可复现（core.robust_metrics.cell_seed），保证不同池面对同一批场景。
+一次调用评估一个（实例文件, 候选池）组合在指定 δ × Γ 网格上的表现。同一
+（实例文件, δ, Γ, scen_seed）使用确定且可复现的扰动实现（core.robust_metrics.cell_seed），
+保证不同候选池在公共评估网格上比较。
 
-解池来源（二选一）：
-  --pool  npz        复用已生成的池（同格式 npz）；
-  --gen-pool-seed S  现场跑 KCEA 生成（--fes 默认 1000x 正式口径；开发冒烟可 100x）。
+候选池来源（二选一）：
+  --pool npz         复用已保存的候选池；
+  --gen-pool-seed S  现场运行 KCEA 生成候选池（--fes 为旧 nominal FE 接口）。
 
-任务行样例（任务清单由 experiments/make_tasks.py 生成、experiments/local_run.py 执行，规矩见 AGENTS.md 第7条）：
+任务行样例（任务清单由 experiments/make_tasks.py 生成、experiments/local_run.py 执行）：
   PYTHONPATH=. $PYTHON experiments/run_pool_scan.py \
       --scenario data/scenarios/tevc/Info_enemy_1.mat \
       --pool data/results/<pool批次>/pool_i1_s01.npz \
@@ -19,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -41,18 +43,20 @@ def _py(x):
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="解池×预算式扰动扫描")
+    ap = argparse.ArgumentParser(description="解池×预算约束的扰动扫描")
     ap.add_argument("--scenario", required=True, help=".mat 场景文件（写相对路径，如 data/scenarios/tevc/...）")
     ap.add_argument("--pool", default=None, help="解池 npz（同格式）")
     ap.add_argument("--gen-pool-seed", type=int, default=None, help="无 npz 时现场生成解池的种子")
-    ap.add_argument("--fes", default="1000x", help="现场生成解池的 FE 口径（正式=1000x）")
+    ap.add_argument("--fes", default="1000x", help="现场生成候选池时的 nominal FE 上限（旧协议默认 1000x）")
     ap.add_argument("--selection", default="matlab", choices=["matlab", "paper"])
     ap.add_argument("--deltas", default="0.1,0.2,0.3,0.4")
     ap.add_argument("--gammas", default="1,2,3,12")
     ap.add_argument("--n-scen", type=int, default=60, help="每 (δ,Γ) 单元的扰动场景数（穷举不可行时的采样数）")
     ap.add_argument("--enum-cap", type=int, default=250, help="C(分量数,Γ)≤此值时穷举全部场景（最坏情形精确）；0=强制采样")
     ap.add_argument("--scen-seed", type=int, default=6000, help="场景采样基础种子")
-    ap.add_argument("--band-rel", type=float, default=0.005, help="名义等价带（相对最优）")
+    ap.add_argument("--band-rel", type=float, default=0.005, help="名义容差带相对宽度（相对池内名义最优）")
+    ap.add_argument("--n-channel", type=int, default=None,
+                    help="覆盖每雷达通道数（默认 10）；须与生成该池的命令一致")
     ap.add_argument("--no-objsmatrix", action="store_true", help="JSON 不存完整 objsS 矩阵（省空间，但丢解集策略离线分析能力）")
     ap.add_argument("--backend", choices=["cpu", "gpu", "auto"], default="cpu")
     ap.add_argument("--gpu-batch", type=int, default=256)
@@ -64,6 +68,8 @@ def main() -> None:
 
     enemy = load_enemy(args.scenario)
     base_params = DefenseParams()
+    if args.n_channel is not None:
+        base_params = replace(base_params, radar_n_channel=np.full(6, float(args.n_channel)))
     nominal = SWTAProblem(enemy, base_params)
     n_t = nominal.n_target
     backend = r6.resolve_backend(args.backend)
@@ -94,8 +100,8 @@ def main() -> None:
     spread_obj0 = float(objs0[eq_idx].max() - objs0[eq_idx].min())
     n_struct = r6.n_struct_distinct(decs, eq_idx)
     print(
-        f"场景={Path(args.scenario).name} N={n_t} 池={len(decs)} best={best:.4f} "
-        f"等价集={len(eq_idx)}(结构互异{n_struct}) 名义极差={spread_obj0:.4f}",
+        f"场景={Path(args.scenario).name} N={n_t} 候选池={len(decs)} 名义最优={best:.4f} "
+        f"容差带={len(eq_idx)}（结构互异 {n_struct}）名义极差={spread_obj0:.4f}",
         flush=True,
     )
 
@@ -127,7 +133,7 @@ def main() -> None:
                 "rel_spread": m["rel_spread"], "reorders": m["reorders"],
                 "n_distinct_worst": m["n_distinct_worst"],
                 "objs_wc": _py(m["objs_wc"]), "argmin": _py(m["argmin"]), "deg": _py(m["deg"]),
-                # 解集层面（鲁棒覆盖）：整池 RC + 单解最坏目标的最大值，主结论分析用
+                # 解集层面（切换后的最坏目标值）：整池 RC + 单解最坏目标的最大值，主结论分析用
                 "rc_full_pool": r6.robust_coverage(objsS, np.arange(len(decs))),
                 "best_single_wc": float(m["objs_wc"].max()),
             }

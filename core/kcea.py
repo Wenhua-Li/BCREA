@@ -1,7 +1,8 @@
-"""KCEA（前作 TEVC 2025 知识引导竞争进化算法）的 Python 移植。
+"""KCEA（前作知识引导竞争进化算法）的 Python 移植，用作名义多解池生成器。
 
-前作代码与论文有四处不一致（2026-10-02 移植时核定，账本有记录）：
-  1. FE 口径：代码 100·N，论文 1000·N —— 这里做成参数，正式实验一律 1000·N（项目口径）。
+前作代码与论文有四处差异（2026-10-02 移植时核定）：
+  1. FE 计数：代码为 100·N，论文为 1000·N。本实现保留参数；旧 CLI 默认 1000·N，
+     正式 v3 任务在任务清单中显式使用 D=9000·N 的解码预算。
   2. 种群：代码 2·N 无上限，论文 min(2·N, 500) —— 做成参数，默认按论文。
   3. 环境选择：代码是"父子 1-1 精英替换"，其后的多样性修剪循环因种群永不超员而是死代码；
      论文 Algorithm 3 描述的是"父子合并 + 相似度竞争淘汰"。两种都实现：
@@ -14,7 +15,7 @@
     from core.kcea import run_kcea
     result = run_kcea(problem, seed=1, max_fes=1000*problem.n_target)
 
-用法（命令行，服务器批量跑解池用）：
+用法（命令行，生成名义候选池）：
     python -m core.kcea --scenario Scenario/Info_enemy_1.mat --seed 1 \
         --fes 1000x --selection matlab --out results/pool.npz
 """
@@ -218,12 +219,13 @@ def run_kcea(
     backend: str = "cpu",
     verbose: bool = False,
 ) -> KCEAResult:
-    """跑一次 KCEA。max_fes 不传时按论文口径 1000·N；开发调试请显式传 100·N。
+    """运行一次 KCEA，生成名义候选池。max_fes 未传时使用旧协议默认 1000·N nominal FEs；
+    开发调试可显式传 100·N，正式任务由任务清单显式给出解码预算。
 
     预算口径：每个个体只在名义问题上解码一次，故真实解码量 = 名义 FE。
     最后一代不允许超支（max_fes 非种群整数倍时停在不超过它的最大整数倍；
     100x/1000x/9000x 与 min(2N,500) 种群天然整除，数值轨迹与旧版完全一致）。
-    infeasible_ok=True：在缩水后有目标完全打不到的扰动问题上搜索时用
+    infeasible_ok=True：在缩水后有目标完全无法交战的扰动问题上搜索时用
     （放弃目标的占位分配按发射失败处理；名义问题上永远不需要）。
     backend：名义评估后端；"gpu" 走 core.decoder_gpu 批量内核（与逐个体解码逐位一致），
     默认 "cpu" 保持历史路径不变（"auto" 无 GPU 时回退 cpu）。
@@ -262,11 +264,11 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="跑一次 KCEA 并存下最终种群（多解池）")
     ap.add_argument("--scenario", required=True, help=".mat 场景文件路径")
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--fes", default="1000x", help="100x / 1000x / 9000x / 具体数字（v3 统一预算用 9000x，旧正式口径 1000x）")
+    ap.add_argument("--fes", default="1000x", help="nominal FE 上限：100x / 1000x / 9000x / 具体整数；正式任务以清单中的解码预算为准")
     ap.add_argument("--pop", type=int, default=None, help="种群规模，默认 min(2N,500)")
     ap.add_argument("--selection", default="matlab", choices=["matlab", "paper"])
     ap.add_argument("--invert-fitness", action="store_true", help="锦标赛改回高者胜（非前作行为，只做对照用）")
-    ap.add_argument("--load-limit", type=int, default=None, help="覆盖每车弹数上限（默认 15，前作写死；论文 P3/P4 等实例口径不同）")
+    ap.add_argument("--load-limit", type=int, default=None, help="覆盖每个发射单元的 rounds 上限（默认 15，保留前作兼容接口）")
     ap.add_argument("--n-channel", type=int, default=None, help="覆盖每雷达通道数（默认 10）")
     ap.add_argument("--backend", choices=["cpu", "gpu", "auto"], default="cpu")
     ap.add_argument("--out", required=True, help="输出 .npz 路径")

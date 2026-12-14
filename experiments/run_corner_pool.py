@@ -1,11 +1,13 @@
-"""E1 角点重解基线（Bertsimas 家族的"角点曲目"对照）。
+"""指定不确定实现上的重新优化（corner re-optimization）。
 
-做法：把 --components 指定的能力分量子集缩水 δ（其余保持名义），在该角点问题上跑名义 KCEA
-（FE=1000·N 论文口径）。12 个单分量角点各跑一遍后，由 make_union_pool.py 并成"角点曲目池"，
-再用 exp_robust 在名义问题+扰动网格下评估——对照 BCREA 认证菜单的 RC 与密度生态位。
+将 --components 指定的能力分量子集按 delta 压缩，其余分量保持名义，并在该实现问题上
+运行 KCEA。分析脚本将多个独立实现的结果组成 per-realization re-optimization reference，
+作为方案子集的离线重解参照。该参照的预算等于各实现搜索预算之和，与单候选池方案子集分开报告。
 
-与 exp_pess_pool 的区别：pess 是全缩（Γ=C 塌缩角点），本脚本是任意子集（Γ=1 单分量角点为主）。
-服务器任务行样例：
+与 pessimistic re-solve 的区别：pessimistic 使用全部能力分量同时退化的唯一实现，
+本入口支持任意指定的分量子集。
+
+任务行样例（仓库根，演示旧 --fes 接口）：
   PYTHONPATH=. $PYTHON experiments/run_corner_pool.py --scenario data/scenarios/tevc/Info_enemy_1.mat \
       --components 0 --seed 1 --delta 0.3 --fes 1000x --out <dir>/corner_c0_i1_s01.npz
 """
@@ -24,10 +26,10 @@ from core.scenarios import load_enemy
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="角点重解基线池（指定分量子集缩水上的名义 KCEA）")
+    ap = argparse.ArgumentParser(description="指定退化实现上的名义多解池生成（corner re-optimization）")
     ap.add_argument("--scenario", required=True)
     ap.add_argument("--components", required=True,
-                    help="缩水分量索引列表（0..n_r-1 为雷达，n_r..n_comp-1 为杀伤边界），逗号分隔")
+                    help="退化分量索引（0..n_r-1 为雷达探测范围，n_r..n_comp-1 为交战边界），逗号分隔")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--delta", type=float, default=0.30)
     ap.add_argument("--fes", default="1000x")
@@ -48,7 +50,7 @@ def main() -> None:
 
     n_t = corner.n_target
     max_fes = resolve_fes(args.fes, n_t)
-    # 角点缩水后可能有目标完全打不到（v3 新实例实测最多 6 个），按发射失败处理继续搜索
+    # 实现缩水后可能有目标完全无法交战（v3 新实例实测最多 6 个），按发射失败处理继续搜索
     res = run_kcea(corner, seed=args.seed, max_fes=max_fes, infeasible_ok=True, backend=backend)
 
     out = Path(args.out)
@@ -62,9 +64,9 @@ def main() -> None:
                            "gamma": len(comps),
                            "elapsed_s": round(res.elapsed, 1),
                            "scenario": str(args.scenario), "n_target": n_t,
-                           "note": "objs 是角点问题上的值；名义/扰动评估由 exp_robust 重算"}),
+                           "note": "objs 是指定退化实现上的目标值；名义与公共网格评估由 run_pool_scan.py 重算"}),
     )
-    print(f"角点池完成：N={n_t} comps={comps} 池={len(res.pop)} 角点最优={res.pop.objs.max():.4f} -> {out}",
+    print(f"实现池完成：N={n_t} comps={comps} 池={len(res.pop)} 实现最优={res.pop.objs.max():.4f} -> {out}",
           flush=True)
 
 

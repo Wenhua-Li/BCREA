@@ -1,12 +1,10 @@
-"""悲观重跑基线池（红线#2 的"塌缩"情形，审稿人必问的对照）。
+"""全退化实现重解基线（pessimistic re-solve）。
 
-做法：把全部 12 个可行性分量同时缩水 δ（=Γ=全缩的"同一角点"悲观参数），
-在该悲观问题上跑名义 KCEA（as-shipped 口径、FE=1000·N），存池 npz。
-然后用 exp_robust 在**名义问题 + 全扰动网格**下评估这个池——
-若"悲观重跑"的池在名义质量上大幅落后 BCREA、或鲁棒性并不更好，
-则红线#2 担心的塌缩路径被实证排除，BCREA 的价值坐实。
+将 12 个能力分量同时按 delta 压缩（Gamma=C），在全退化问题上运行名义 KCEA 并保存
+候选池。随后由 run_pool_scan.py 在名义问题和公共评估网格上重估该池，用于比较
+全退化训练与预算约束的退化训练下的名义目标、最坏退化和切换后的最坏目标值。
 
-服务器任务行样例：
+任务行样例（仓库根，演示旧 --fes 接口）：
   PYTHONPATH=. $PYTHON experiments/run_pessimistic_pool.py --scenario data/scenarios/tevc/Info_enemy_1.mat \
       --seed 1 --delta 0.3 --fes 1000x --out <结果目录>/pess_i1_s01.npz
 """
@@ -25,7 +23,7 @@ from core.scenarios import load_enemy
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="悲观重跑基线池（全缩参数上的名义 KCEA）")
+    ap = argparse.ArgumentParser(description="全退化实现上的名义多解池生成（pessimistic re-solve）")
     ap.add_argument("--scenario", required=True)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--delta", type=float, default=0.30)
@@ -45,7 +43,7 @@ def main() -> None:
 
     n_t = pess.n_target
     max_fes = resolve_fes(args.fes, n_t)
-    # 悲观全缩后可能有目标完全打不到（v3 新实例实测 0~14 个），按发射失败处理继续搜索
+    # 悲观全缩后可能有目标完全无法交战（v3 新实例实测 0~14 个），按发射失败处理继续搜索
     res = run_kcea(pess, seed=args.seed, max_fes=max_fes, infeasible_ok=True, backend=backend)
 
     out = Path(args.out)
@@ -60,7 +58,7 @@ def main() -> None:
                            "elapsed_s": round(res.elapsed, 1),
                            "scenario": str(args.scenario),
                            "n_target": n_t,
-                           "note": "objs 是悲观问题上的值；名义/扰动评估由 exp_robust 重算"}),
+                           "note": "objs 是全退化实现上的目标值；名义与公共网格评估由 run_pool_scan.py 重算"}),
     )
     print(f"悲观池完成：N={n_t} 池={len(res.pop)} 悲观最优={res.pop.objs.max():.4f} -> {out}", flush=True)
 

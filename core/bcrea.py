@@ -1,30 +1,25 @@
-"""BCREA（Band-confined Coverage-driven Robustness-aware Evolutionary Algorithm）主算法。
+"""BCREA（Band-confined Coverage-driven Robustness-aware Evolutionary Algorithm）候选池搜索。
 
-口径：BCREA 是围绕"认证"目标设计的两段式算法，不是 KCEA 的改进版：
-  - 段一搜索：带内鲁棒感知环境选择（BCREA 新组件）——名义等价带内按最坏退化择优替换；
-  - 段二提取：覆盖式贪心提取（BCREA 新组件，见 core.robust_metrics.greedy_rc_select）——按鲁棒覆盖 RC
-    从最终池抽出认证菜单。
-  变异算子与构造式解码器沿用知识引导 SWTA 文献的实现（core.kcea 组件，原样复用）；
-  锦标赛选择与名义目标评估也来自该组件。
+算法分为候选池搜索、切换后的最坏目标值抽取和独立 MILP 精确求解三个环节。本文件实现第一个环节：
+在名义容差容差带内比较评分场景上的最坏退化，执行容差带内鲁棒搜索环境选择。
+core.robust_metrics 负责后续的覆盖抽取与度量计算；精确最小子集大小由分析脚本中的
+集合覆盖 MILP 单独计算。变异算子、构造式解码器、锦标赛选择和名义目标评估使用
+core.kcea 的组件。
 
-设计依据（robust1 批 + 深化分析数据，见 PROGRESS 与 *_analysis/deep_summary.txt）：
-  Q1 名义排名对鲁棒排名几乎零信息（Spearman≈0.1，100 目标名义全并列）→ 搜索必须显式引入鲁棒信号；
-  Q3 结构多样性 ≠ 功能鲁棒覆盖 → 鲁棒评分用"采样扰动场景上的最坏退化"，不用结构距离；
-  Q4 RC 为主、多样为辅几乎零成本 → 段一机制："名义带内比鲁棒"。
-
-段一环境选择规则：
-      子代名义 > 父代名义 + ε      → 替换（名义明显更好）
-      |子代名义 − 父代名义| ≤ ε    → 比最坏退化：子代更鲁棒才替换（带内鲁棒者胜）
+父子环境选择规则（名义目标最大化）：
+      子代名义 > 父代名义 + ε      → 接受子代
+      |子代名义 − 父代名义| ≤ ε    → 接受最坏退化更小的候选；strict 还要求名义不降
       父代名义 > 子代名义 + ε      → 保留父代
-    ε = eps_band_rel × 当前最优名义（默认 0.5%，与名义等价集口径一致）。
-  鲁棒评分 = K 个采样扰动场景（Γ 预算式，种子固定）上的最坏退化 deg = obj0 − min_s obj_s；
-  每代只给子代新算，父代携带缓存。成本 ≈ (K+1)× 名义评估。
+    ε = eps_band_rel × 当前最优名义（默认 0.5%）。
+评分退化定义为 deg = obj0 − min_s obj_s。每代只重估子代的 K 个评分场景，父代保留
+缓存，因此每个子代个体的解码成本为 K+1。
 
-输出 npz 与 core.kcea 兼容（decs/objs/trace/config + 新增 deg_wc），
-可直接喂 exp_robust.py --pool 做扰动扫描对比。
+预算分为两种：正式任务使用 decode_budget 限制实际解码总数；旧 CLI 路径使用 --fes
+限制 nominal FEs，并另行记录实际解码计数。输出 NPZ 与 core.kcea 兼容
+（decs/objs/trace/config + deg_wc），可交给 experiments/run_pool_scan.py 扫描。
 
-任务行样例（仓库根）：
-  PYTHONPATH=. python core/bcrea.py --scenario data/scenarios/tevc/Info_enemy_1.mat \
+任务行样例（仓库根，演示旧 --fes 接口）：
+  PYTHONPATH=. py -3.11 core/bcrea.py --scenario data/scenarios/tevc/Info_enemy_1.mat \
       --seed 1 --fes 1000x --delta 0.3 --gamma 2 --n-scen 8 --out <结果目录>/bcrea_i1_s01.npz
 """
 from __future__ import annotations
@@ -32,7 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -45,16 +40,15 @@ from core.scenarios import load_enemy
 
 @dataclass
 class BCREAConfig:
-    delta: float = 0.30          # 评分场景的缩水幅度（主判据档）
-    gamma: int = 2               # 评分场景的预算
-    n_scen: int = 8              # 评分场景个数 K（成本 ≈ (K+1)× 名义）
-    scen_seed: int = 9001        # 评分场景采样种子（跨 run 固定 → 同一套场景，公平可比）
-    eps_band_rel: float = 0.005  # 名义等价带（与等价集口径一致）
-    stratified: bool = True      # 评分场景分层采样（保证 12 分量全覆盖；修 seed 敏感性，v1 默认开；
-    #                            #   sig/quality1-2 批为 False，config 存档可区分）
-    no_downgrade: bool = False   # True=严格模式：带内比鲁棒仅当子代名义不降（防"带内向下漂移"，
-    #                            #   冒烟实测 v0 宽松规则 500 代链式漂掉 0.51 名义）
+    delta: float = 0.30          # 评分场景的能力压缩幅度
+    gamma: int = 2               # 每个评分场景中同时退化的能力分量数
+    n_scen: int = 8              # 评分场景数 K；每个子代个体需 K+1 次解码
+    scen_seed: int = 9001        # 评分场景采样种子；相同配置共享同一评分集
+    eps_band_rel: float = 0.005  # 名义容差带相对宽度
+    stratified: bool = True      # 分层评分；K*gamma>=12 时覆盖全部能力分量
+    no_downgrade: bool = False   # True=strict：容差带内仅在子代名义不降时接受鲁棒改进
     invert_fitness: bool = False
+    n_channel: int | None = None  # 覆盖每雷达通道数；非饱和实例族用，默认 None=前作 10
 
 
 def build_scen_problems(enemy, base: DefenseParams, cfg: BCREAConfig) -> list[SWTAProblem]:
@@ -80,7 +74,7 @@ def worst_deg(objs0: np.ndarray, decs: np.ndarray, scen_probs: list[SWTAProblem]
 
 
 def selection_label(cfg: BCREAConfig) -> str:
-    """输出口径标签：严格模式 bcrea_strict、宽松模式 bcrea_band（不再用含糊的 bcrea_v0）。"""
+    """输出方法标签：strict 为 bcrea_strict，band 为 bcrea_band。"""
     return "bcrea_strict" if cfg.no_downgrade else "bcrea_band"
 
 
@@ -95,7 +89,7 @@ def run_bcrea(problem: SWTAProblem, scen_probs: list[SWTAProblem], seed: int,
               max_fes: int, pop_size: int | None = None, cfg: BCREAConfig = BCREAConfig(),
               decode_budget: int | None = None, verbose: bool = False,
               backend: str = "cpu", batch_size: int = 256):
-    """BCREA 段一（带内鲁棒感知搜索）主循环。返回 (pop, deg, trace_nom, trace_deg, elapsed, cfgdict)。
+    """BCREA 段一（容差带内鲁棒搜索搜索）主循环。返回 (pop, deg, trace_nom, trace_deg, elapsed, cfgdict)。
 
     预算口径（v3 统一）：
       - 给了 decode_budget：终止条件按真实解码量 n_evals 卡——下一代解码（含评分场景重估）
@@ -109,7 +103,7 @@ def run_bcrea(problem: SWTAProblem, scen_probs: list[SWTAProblem], seed: int,
 
     pop = init_population(problem, pop_size, rng, backend=backend)
     deg = worst_deg(pop.objs, pop.decs, scen_probs, backend=backend, batch_size=batch_size)
-    n_evals = len(pop) * (1 + len(scen_probs))   # 真实解码总量记账（评审 P4/B#3）
+    n_evals = len(pop) * (1 + len(scen_probs))   # 初始种群及评分场景的实际解码计数
     fe = pop_size
     trace_nom = [float(pop.objs.max())]
     trace_deg = [float(deg.mean())]
@@ -135,7 +129,7 @@ def run_bcrea(problem: SWTAProblem, scen_probs: list[SWTAProblem], seed: int,
             if off.objs[i] > pop.objs[i] + eps:
                 replace[i] = True                      # 名义明显更好
             elif abs(off.objs[i] - pop.objs[i]) <= eps:
-                # 带内：更鲁棒者胜（v0 核心机制）。严格模式要求名义不降，防链式向下漂移
+                # 容差带内接受退化更小者；strict 额外要求子代名义目标不降
                 if deg_off[i] < deg[i] - 1e-9 and (not cfg.no_downgrade or off.objs[i] >= pop.objs[i]):
                     replace[i] = True
 
@@ -163,6 +157,7 @@ def run_bcrea(problem: SWTAProblem, scen_probs: list[SWTAProblem], seed: int,
         dict(delta=cfg.delta, gamma=cfg.gamma, n_scen=cfg.n_scen, scen_seed=cfg.scen_seed,
              eps_band_rel=cfg.eps_band_rel, invert_fitness=cfg.invert_fitness,
              no_downgrade=cfg.no_downgrade, stratified=cfg.stratified,
+             n_channel=cfg.n_channel,
              method=selection_label(cfg), selection=selection_label(cfg),
              total_evals=int(n_evals), actual_decode_evals=int(n_evals),
              nominal_fes=int(fe), decode_budget=budget,
@@ -172,12 +167,12 @@ def run_bcrea(problem: SWTAProblem, scen_probs: list[SWTAProblem], seed: int,
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="BCREA：带内鲁棒感知环境选择（段一搜索）")
+    ap = argparse.ArgumentParser(description="BCREA：容差带内鲁棒搜索环境选择（段一搜索）")
     ap.add_argument("--scenario", required=True)
     ap.add_argument("--seed", type=int, default=1)
-    ap.add_argument("--fes", default="1000x", help="100x（dev）/ 1000x（正式口径）/ 具体数字")
+    ap.add_argument("--fes", default="1000x", help="nominal FE 上限：100x（开发）/ 1000x（旧协议）/ 具体整数")
     ap.add_argument("--decode-budget", type=int, default=None,
-                    help="真实解码总预算（v3 统一口径）；给了就按它卡终止，--fes 仅作名义参考")
+                    help="实际解码总预算；设置后据此终止，--fes 仅作 nominal FE 参考")
     ap.add_argument("--protocol", default=None,
                     help="实验协议标签（如 v3_equal_decode），给了就写进 config")
     ap.add_argument("--pop", type=int, default=None)
@@ -186,9 +181,11 @@ def main() -> None:
     ap.add_argument("--n-scen", type=int, default=8)
     ap.add_argument("--scen-seed", type=int, default=9001)
     ap.add_argument("--eps-band", type=float, default=0.005)
-    ap.add_argument("--no-stratified", action="store_true", help="评分场景改随机采样（复现 sig 批口径用；默认分层）")
+    ap.add_argument("--n-channel", type=int, default=None,
+                    help="覆盖每雷达通道数（默认 10）；非饱和实例族用，须与 scan 一致")
+    ap.add_argument("--no-stratified", action="store_true", help="评分场景改为随机采样；默认使用分层评分")
     ap.add_argument("--no-downgrade", action="store_true",
-                    help="严格模式：带内比鲁棒仅当子代名义不降（防向下漂移，名义零牺牲）")
+                    help="strict：容差带内仅在子代名义不降时接受鲁棒改进；最终名义差另行测量")
     ap.add_argument("--backend", choices=["cpu", "gpu", "auto"], default="cpu")
     ap.add_argument("--gpu-batch", type=int, default=256)
     ap.add_argument("--out", required=True)
@@ -198,9 +195,12 @@ def main() -> None:
     cfg = BCREAConfig(delta=args.delta, gamma=args.gamma, n_scen=args.n_scen,
                       scen_seed=args.scen_seed, eps_band_rel=args.eps_band,
                       stratified=not args.no_stratified,
-                      no_downgrade=args.no_downgrade)
+                      no_downgrade=args.no_downgrade,
+                      n_channel=args.n_channel)
     enemy = load_enemy(args.scenario)
     base = DefenseParams()
+    if cfg.n_channel is not None:
+        base = replace(base, radar_n_channel=np.full(6, float(cfg.n_channel)))
     nominal = SWTAProblem(enemy, base)
     n_t = nominal.n_target
     max_fes = {"100x": 100 * n_t, "1000x": 1000 * n_t}.get(args.fes) or int(args.fes)
@@ -228,8 +228,8 @@ def main() -> None:
         trace=trace_nom, trace_deg=trace_deg,
         config=json.dumps(cfg_out),
     )
-    print(f"完成：N={n_t} 池={len(pop)} 名义最优={pop.objs.max():.4f} 等价集={len(eq)} "
-          f"等价集平均退化={deg[eq].mean():.4f}（全池 {deg.mean():.4f}） "
+    print(f"完成：N={n_t} 候选池={len(pop)} 名义最优={pop.objs.max():.4f} 容差带={len(eq)} "
+          f"容差带平均退化={deg[eq].mean():.4f}（全池 {deg.mean():.4f}） "
           f"真实解码={cfgd['actual_decode_evals']}/{cfgd['decode_budget']} 用时={elapsed:.1f}s -> {out}",
           flush=True)
 

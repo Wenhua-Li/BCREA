@@ -1,105 +1,71 @@
-# STYLE.md — BCREA 论文绘图规范（2026-10-13 建）
+# 绘图规范
 
-> 本文件管 `code/figure/` 下全部绘图脚本。任何 agent 画正文或 SI 的图，先读本文件。
-> 规矩来源：用户 2026-10-13 批准的整改方案 §7–§8；IEEE 图形尺寸与分辨率依据见文末。
+适用于 `figures/` 中的正文和补充材料数据图。公共实现为 `style.py` 与 `io.py`。
 
-## 一、定位与布图原则
+## 内容与布局
 
-1. **一图一科学问题。** 每张图只回答一个 Results 层面的问题；每个 panel 必须有独立的论证作用，
-   与别的 panel 重复证据的 panel 删除、合并或降级到 SI。
-2. **按论证布图，不按旧编号换皮。** 图的内容由正文论证链决定，不是把旧图重画一遍。
-   表用于准确数字、图用于结构趋势，不做两套完整排行。
-3. **正文／SI 分配。** 现象、主比较、机制边界、真实换案的结论性证据放正文；
-   完整网格、全部收敛曲线、消融、覆盖数分布、异质性细节放 SI。
-   结论改变的边界条件不得藏到 SI。
-4. **示意图同样守规矩。** 流程图、时序图用同一套色板和字号地板，axis off，箭头线宽 1.0 pt。
+- 一图一脚本，每张图回答一个明确问题；面板之间不重复证据。
+- 表承载准确数字，图承载结构和趋势。
+- IEEE 双栏：单栏图宽 88.9 mm，跨栏图宽 182 mm。设计尺寸应接近最终落版尺寸。
+- 正文文字推荐 9–10 pt，最小 8 pt；面板标签 10 pt 加粗。
+- 示意图按最终落版尺寸设计：PPT 页面尺寸等于排版尺寸，使 PPT 字号即印刷字号；正文文字 ≥ 8 pt，上下标 ≥ 6 pt。
+- 画布导出宽度不得超过最终排版宽度（跨栏 182 mm、单栏 88.9 mm），否则缩放后字号低于下限。
+- 能力分量在图件中统一标注 R1–R6（雷达探测范围）与 E1–E6（发射单元交战边界），不用 L1–L6 或 K1–K6；$\Gamma{=}C$ 统一写作 C，不写 12。
+- 使用 Times New Roman，缺失时回退 STIXGeneral / DejaVu Serif；数学字体用 STIX。PDF 嵌入 Type 42 字体。
+- 示意图同样使用统一色板和字号，箭头线宽 1.0 pt。
 
-## 二、尺寸与字号
+## 方法样式
 
-1. **栏宽。** IEEE 双栏版式：单栏图宽 88.9 mm（3.5 in），跨栏图宽 182 mm（7.16 in）。
-   设计稿宽与最终落版宽之比保持 0.9–1.1；禁止把双栏设计稿缩进单栏（旧 workflow 曾缩到 0.5 倍）。
-2. **字号（落版后实测）。** 正文文字推荐 9–10 pt；本项目地板 **8 pt**，任何 glyph 不得低于 8 pt；
-   panel 标签 **10 pt 加粗**。字号不够就重排版，不许缩字。
-3. **字体。** 正文 Times New Roman（缺失回退 STIXGeneral / DejaVu Serif），数学字体 STIX，
-   与 IEEEtran 观感对齐。PDF 必须嵌入字体（`pdf.fonttype=42`）。
-4. **最小字号检查由 QA 脚本执行**（见第九节），不靠肉眼猜。
+| config `method` | 显示名 | 颜色 | 线型 / 标记 |
+|---|---|---|---|
+| `nominal_kcea` | Nominal pool | 灰 `#999999` | 实线 / o |
+| `pessimistic_resolve` | Pessimistic re-solve | 朱红 `#D55E00` | 实线 / ^ |
+| `nsga2` | NSGA-II | 绿 `#009E73` | 实线 / v |
+| `sampled_worst_case` | Sampled worst-case | 紫 `#CC79A7` | 实线 / P |
+| `bcrea_band` | BCREA (band) | 蓝 `#0072B2` | 实线 / s |
+| `bcrea_strict` | BCREA (strict) | 蓝 `#0072B2` | 虚线 / D |
 
-## 三、颜色与线型
+- band 与 strict 用同色系、不同线型；关键区分同时使用颜色和线型/标记。
+- 规模色与方法色分开：24/48/100 目标依次用浅蓝、蓝、黑。
+- 数据线宽 1.2 pt，强调线 1.8 pt，参考线 0.8 pt；标记 3.5 pt，坐标轴 0.6 pt。
+- 去上、右边框，只保留 y 向细网格；图例无框，能直接标注时优先直接标注。
+- 可比较面板的绘图区对齐，容差 1.5 pt；面板标签用 `style.panel_tag()`。
 
-1. **方法色全篇固定**，读者跨图不重学：
+## 术语与可见文字
 
-   | 方法（config `method`） | 显示名 | 颜色 | 线型 / 标记 |
-   |---|---|---|---|
-   | `nominal_kcea` | Nominal KCEA | 灰 `#999999` | 实线 / o |
-   | `pessimistic_resolve` | Pessimistic re-solve | 朱红 `#D55E00` | 实线 / ^ |
-   | `nsga2` | NSGA-II | 绿 `#009E73` | 实线 / v |
-   | `sampled_worst_case` | Sampled worst-case | 紫 `#CC79A7` | 实线 / P |
-   | `bcrea_band` | BCREA (band) | 蓝 `#0072B2` | **实线** / s |
-   | `bcrea_strict` | BCREA (strict) | 蓝 `#0072B2` | **虚线** / D |
+- 名义目标 $f_0$ 为最大化；最坏退化 $\Delta$ 为名义目标损失，越小越好；RC 表示观测实现并切换到集合中最佳方案后的最坏目标值。
+- 搜索中写 population，最终保存并扫描的集合写 candidate pool；greedy subset selection 与独立 exact MILP computation 不得合并成同一步。
+- NSGA-II 输出写 approximation front 或第一非支配层，不写 true Pareto front。
+- 图轴和图注使用 expected destroyed targets、engagement boundary、selected plan、uncertainty realization 和 re-optimization under an observed realization；兼容字段名保持原样。
+- scoring set 仅用于搜索评分，公共评估网格用于跨方法比较；full-pool RC、$\mathrm{RC}_5$、$m^*$ 不得混用，$m^*$ 写作 minimum subset size。
+- decode budget、nominal FE 与 wall-clock time 分开标注；best-known 不得写成已证 optimal。
 
-2. **band 与 strict 同色族、不同线型**——它们是同一方法的两个变体，用线型区分；
-   nominal 用灰；其他基线用固定可辨认颜色，不用浅灰到看不清。
-3. **双编码。** 关键区分同时用颜色 + 线型／标记，保证黑白打印和色盲读者可分辨（Okabe-Ito 色板）。
-   每张图交付前做灰度检查。
-4. **规模色独立一套**（24/48/100 目标：浅蓝→蓝→黑），不与方法色混用。
+## 统计呈现
 
-## 四、线宽、标记与坐标
+- 区间定义全篇一致并写进图注，不把 min–max 当作置信区间。
+- 样本量及其单位在图注或轴旁写清。
+- 配对比较优先展示配对差。
+- 对数轴上的零值不得静默改成正数。
 
-1. 线宽层级：数据线 1.2 pt；强调（本文方法、主结论）1.8 pt；参考线 0.8 pt 配虚线。
-2. 标记大小 3.5 pt；坐标轴线宽 0.6 pt；去上／右边框；仅 y 向细网格（0.4 pt, alpha 0.35）。
-3. 图例无框；能直接标注的系列优先直接标注，减少视线往返。
-4. 单位、有效位数全篇统一；对数轴上的零值不得悄悄改成正数，要么换轴要么明确说明。
+## 数据与复现
 
-## 五、面板对齐
+- 性能图只读 `data/results/20261013_v3*`；Fig.1 和 Fig.3 的 PPT 示意图除外。
+- 读原始记录的图脚本调用 `style.require_batch()`，只读处理结果的脚本调用 `style.require_analysis()`；缺失数据时明确报错，不画替代数据。
+- 逐 run 元数据以 NPZ 的 `config` 为准，加载时核对方法、目标数和预算。
+- 图与表使用同一数据源；表格由 `analysis/make_tables_v3.py` 生成，不手抄数字。
+- 抖动或抽样展示使用固定随机种子。
+- 从项目根运行：`py -3.11 figures/figX_name.py`，路径一律由 `style.ROOT` 推导。
+- `io.py` 与标准库同名，必须通过 `io = style.load_io()` 加载。
+- 最终 PDF 写入 `paper/figures/`；PNG 预览和 QA 产物写入 `figures/build/`。后者是缓存，交付前清除。
 
-1. 可比较的 panel 最终 **plot-area 必须对齐**，容差 1.5 pt；不等宽布局必须有明确理由。
-2. panel 标签 `(a)/(b)/…` 加粗 10 pt，置于轴区左上外侧，用 `style.panel_tag()` 统一。
-3. 每个多面板图导出前必须跑对齐审计（`audit_panel_alignment.py`），不过不交付。
+## 导出与 QA
 
-## 六、统计呈现
+- 正式图使用矢量 PDF；确需光栅图时，彩色/灰度不低于 300 dpi，黑白线图不低于 600 dpi。
+- 改图后运行 `validate_figure.py`、`audit_panel_alignment.py`、`audit_figure_collisions.py` 和 `audit_pdf_text.py`，检查数据、尺寸、字号、对齐和碰撞。
+- 多面板图必须检查对齐；全部图检查灰度可辨识性和最终落版效果。
+- 图形 QA 脚本只生成缓存，不手工修改正式 PDF。
 
-1. 误差条／区间定义全篇一致并在图注写明（中位数 + IQR，或均值 + 95% CI），
-   **不得把 min–max 画成置信区间**。
-2. 样本量 n 及其单位（实例 / 种子）在图注或轴旁写清；可比较 panel 用同一不确定性定义。
-3. 配对比较（同实例同种子）优先画配对差，不只画边际分布重叠。
+参考：
 
-## 七、数据溯源（铁律）
-
-1. **所有性能图只读 `codes/results/` 下本轮锁定的新批次**（v3 批次），禁止读旧批次冒充正式结果。
-   示意图（fig1、fig3）不读实验数据，是唯一例外。
-2. 每张图脚本开头用 `style.require_batch()` 声明并核对批次存在，缺失时明确报错退出，不得画假数据。
-3. 逐 run 唯一源表：脚本只认 `.npz` 里的 `config`，跑前核对 `method` 标签与预算字段；
-   路径、批次号只出现在代码里，不进论文正文、图注、SI。
-4. 抖动、抽样等随机展示规则用固定种子，保证重跑图一致。
-5. 图与表同源：表由 `codes/` 分析脚本生成，图从同一批次读取，不手抄数字。
-
-## 八、可重现性
-
-1. **一图一脚本**：每张正文／SI 成品图对应 `figures/figX_<name>.py`，从项目根运行：
-   `py -3.11 figures/figX_<name>.py`。无开发机硬编码路径，一律用 `style.ROOT` 相对寻址。
-2. 公共样式在 `style.py`；公共只读数据层在 `io.py`：`load_pool / load_scan / load_reopt /
-   load_analysis` 四个读取函数、六方法／30 实例／10 种子的枚举常量、实例短码解析，
-   并把项目根加进 `sys.path` 以复用 `core.robust_metrics`（`equiv_set /
-   greedy_rc_select / robust_coverage`）。两者都不产图。`io.py` 与标准库 `io` 同名，普通 `import io`
-   永远拿到标准库，必须按路径加载：`io = style.load_io()`。
-3. 正确解释器是 `py -3.11`（系统默认 `python` 是 Inkscape 捆绑版，缺 scipy，禁止用它跑图）。
-4. 最终 PDF 写入 `paper/figures/`（进 tex）；PNG 预览与 QA 产物写入 `figures/build/`，
-   QA 产物不进 `paper/figures/`。
-5. 图号与文件名按最终编译顺序一致；SI 图以 `figS<n>_` 前缀。
-
-## 九、导出规格与 QA 流程
-
-1. 正文图一律矢量 PDF，字体嵌入（Type 42）。确需光栅时：彩色／灰度 >300 dpi，黑白线图 >600 dpi。
-   PNG 只作预览。
-2. 每张图交付前按顺序过 QA（脚本在 `code/figure/`，QA 产物进 `build/`）：
-   源验证（`validate_figure.py --project-style`，四条项目豁免见 `build/QA_NOTES.md`）
-   → 数据一致核对 → 字号／尺寸 → 多面板对齐
-   （`audit_panel_alignment.py`，容差 1.5 pt）→ PDF 文本碰撞（`audit_figure_collisions.py`）
-   → PDF 字号地板（`audit_pdf_text.py`，≥5 pt 硬底线、≥8 pt 项目线）→ 灰度 → 最终尺寸逐 panel 视觉检查。
-3. **每次改图重跑全部 QA**，不是只重跑改动那张的预览。
-
-## 十、依据
-
-- IEEE 图形尺寸与分辨率：<https://journals.ieeeauthorcenter.ieee.org/create-your-ieee-journal-article/create-graphics-for-your-article/resolution-and-size/>
-- 字体参考（Proceedings of the IEEE 建议 9–10 pt）：<https://proceedingsoftheieee.ieee.org/resources/guidelines-for-figures-and-tables/>
-  8 pt 是本项目约定地板，不冒充 TSMC 官方硬要求。
+- [IEEE 图形尺寸与分辨率](https://journals.ieeeauthorcenter.ieee.org/create-your-ieee-journal-article/create-graphics-for-your-article/resolution-and-size/)
+- [Proceedings of the IEEE 字体建议](https://proceedingsoftheieee.ieee.org/resources/guidelines-for-figures-and-tables/)

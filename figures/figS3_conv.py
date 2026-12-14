@@ -1,18 +1,15 @@
 # -*- coding: utf-8 -*-
-"""Fig. S3 搜索过程：名义目标与各自鲁棒目标随真实解码预算的推进（v3 批次）。
+"""Fig. S3 搜索进展：名义目标与各方法自身鲁棒目标随解码预算的变化（v3 批次）。
 
-图级主张：同一预算下，BCREA 的名义目标一路跟住名义池（面板 a，同一语义、可直接读），
-而它自己的鲁棒目标（带内损失）在预算早期就被压到接近终值（面板 b）。
+面板 (a) 比较 nominal pool 与 BCREA 两变体的名义目标，三者具有相同定义。
+面板 (b) 只比较各方法自身初始到最终的归一化改进，不跨方法比较鲁棒目标绝对值。
 数据契约：20261013_v3_analysis/v3_traces.csv（50 个预算分位点，按 方法×序列×规模
-给出 n_runs、中位与四分位；单元 = 实例 × 种子，n = 160/70/70）。
-口径（必须写进图注，禁止跨方法比绝对值）：
-- 面板 (a)：nominal_obj 对三种池同义（名义参数下的期望击杀），可直接比较；
-  不含 NSGA-II（无 trace）。
-- 面板 (b)：每条曲线是该方法**自己的**目标——band/strict = 带内损失（训练口径 K=8 场景，
-  非 66 角点评估）、pessimistic = 悲观问题目标值、sampled_wc = 16 场景最坏适应度。
-  语义与量纲都不同，所以只画"已闭合的自身改进缺口"（= 1 − |v(t) − v_end| / |v(0) − v_end|），
-  不跨方法比较绝对值；v(0) 是第 0 个分位点、v_end 是第 50 个分位点的中位。
-运行：py -3.11 code/figure/figS3_conv.py
+给出 n_runs、中位与四分位；实例—种子对数 n = 160/70/70）。
+- 面板 (a)：nominal_obj 均为名义参数下的 expected destroyed targets；NSGA-II 无 trace。
+- 面板 (b)：band/strict = K=8 评分集上的容差容差带内退化，pessimistic = 全退化实现的目标值，
+  sampled_wc = 16 个评分实现上的最坏适应度。定义不同，因此只画
+  1 − |v(t) − v_end| / |v(0) − v_end|，v(0) 与 v_end 分别为第 0 和第 50 个分位点中位数。
+运行：py -3.11 figures/figS3_conv.py
 """
 import style
 style.apply()
@@ -27,10 +24,10 @@ io = style.load_io()
 SERIES_A = ["nominal_kcea", "bcrea_band", "bcrea_strict"]
 SERIES_B = ["bcrea_band", "bcrea_strict", "pessimistic_resolve", "sampled_worst_case"]
 SERIES_B_LABEL = {
-    "bcrea_band": "BCREA (band): in-band loss (training)",
-    "bcrea_strict": "BCREA (strict): in-band loss (training)",
-    "pessimistic_resolve": "Pessimistic: pessimistic objective",
-    "sampled_worst_case": "Sampled WC: 16-scenario worst fitness",
+    "bcrea_band": "BCREA (band): scoring degradation",
+    "bcrea_strict": "BCREA (strict): scoring degradation",
+    "pessimistic_resolve": "Pessimistic re-solve: pessimistic objective",
+    "sampled_worst_case": "Sampled worst-case: 16-realization worst-case fitness",
 }
 TRACE_KEY = {"nominal_kcea": ("nominal", "nominal_obj"),
              "bcrea_band": ("bcrea_band", "nominal_obj"),
@@ -47,7 +44,7 @@ def get(t, n: int, key: tuple[str, str]):
 
 
 def main():
-    style.require_batch()
+    style.require_analysis()
     style.QA_DIR.mkdir(parents=True, exist_ok=True)
     t = io.load_analysis("v3_traces")
 
@@ -71,7 +68,7 @@ def main():
         ax.set_xticks([0, 50, 100])
         ax.yaxis.set_major_locator(MaxNLocator(4))
         if j == 0:
-            ax.set_ylabel("nominal objective (targets)")
+            ax.set_ylabel("nominal objective (expected destroyed targets)")
         style.panel_tag(ax, f"({chr(ord('a') + j)})", dx=-0.02, dy=1.08)
 
         ax = axs_b[j]
@@ -88,7 +85,7 @@ def main():
         ax.set_yticks([0, 50, 100])
         ax.set_xlabel("decode budget used (% of $D$)")
         if j == 0:
-            ax.set_ylabel("share of own gap closed (%)")
+            ax.set_ylabel("share of total improvement (%)")
         style.panel_tag(ax, f"({chr(ord('d') + j)})", dx=-0.02, dy=1.08)
 
     handles_a = [plt.Line2D([], [], color=style.METHOD[k]["color"], ls=style.METHOD[k]["ls"],

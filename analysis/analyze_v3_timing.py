@@ -2,14 +2,15 @@
 """v3 阶段1-C：分阶段墙钟计时（本机实测，全部实测不外推）。
 
 五段（口径写死，见每段 note）：
-  1. lookup_switch    给定角点，从 66×m 质量表取 argmax（纯查表；内层重复 1000 次/样本）
+  1. lookup_switch    给定实现，从 66×m 质量表取 argmax（纯查表；内层重复 1000 次/样本）
   2. menu_extract     core.robust_metrics.extract_menu 一次调用（δ=0.3, Γ=2，m∈{1,3,5}）
   3. quality_parse    读取并解析已存档 scan JSON（16 格质量矩阵；I/O + json 解析）
      quality_objsS    从已解析 JSON 取 d30_g2.objsS 并转 np.float64 数组
   4. milp_certify     exact_mstar 一次调用（MILP/HiGHS + 贪心停止数）
-  5. corner_reopt     单次角点重解墙钟：直接统计 reopt npz 的 config.elapsed_s（不重跑）
-  另附 build_reference：从扰动场景建质量矩阵（scan_cell，逐场景解码）——这是线上原始口径，
-  只在 24 目标上测 1 个角点规模，供对照"读档 vs 现算"的差距（可选，默认跳过）。
+  5. corner_reopt     单次实现重解墙钟：直接统计 reopt npz 的 config.elapsed_s（不重跑）
+  另附 build_reference：用 scan_cell 逐扰动实现解码并构建质量矩阵，用于对照
+  “读取存档矩阵”与“重新计算矩阵”的 wall-clock time；仅在 24 目标上测 1 个实现规模，
+  可选且默认跳过。
 
 输出：
   v3_timing.csv      segment, detail, n_target, n_samples, inner_reps, median/q25/q75/iqr/min/max, note
@@ -137,7 +138,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="v3 分阶段墙钟计时")
     ap.add_argument("--out", default=str(DEFAULT_OUT))
     ap.add_argument("--build-reference", action="store_true",
-                    help="加测 scan_cell 现算质量矩阵（24 目标 1 个角点，慢）")
+                    help="加测 scan_cell 现算质量矩阵（24 目标 1 个实现，慢）")
     ap.add_argument("--seed", type=int, default=20261019)
     ap.add_argument("--per-scale", type=int, default=3,
                     help="每规模每方法抽几个 (实例,种子)（默认 3 → 每规模 18 样本，三规模 54）")
@@ -166,7 +167,7 @@ def main() -> None:
             out += [(m, rng.choice(insts), rng.choice(SEEDS)) for _ in range(k)]
         return out
 
-    # ---------- 1. 查表换案（每规模 6 方法 × per 个样本）
+    # ---------- 1. 查表切换（每规模 6 方法 × per 个样本）
     for n in scales:
         vals, cpus = [], []
         for method, inst, s in sample_units(n, per):
@@ -185,12 +186,12 @@ def main() -> None:
                 _ = int(np.argmax(Q[k]))
             vals.append((time.perf_counter() - t0) / LOOKUP_REPS)
             cpus.append((time.process_time() - c0) / LOOKUP_REPS)
-        rows.append(summarize(vals, "lookup_switch", "argmax over menu (66×m table)", n,
+        rows.append(summarize(vals, "lookup_switch", "argmax over selected subset (66×m table)", n,
                               LOOKUP_REPS,
-                              "纯查表：Q[k].argmax()，内层 1000 次/样本；不含菜单提取与读档",
+                              "纯查表：Q[k].argmax()，内层 1000 次/样本；不含方案子集提取与读档",
                               cpus))
 
-    # ---------- 2. 菜单提取（每规模 6 方法 × m∈{1,3,5} 各一次）
+    # ---------- 2. 方案子集提取（每规模 6 方法 × m∈{1,3,5} 各一次）
     for n in scales:
         vals, cpus = [], []
         metas = []
@@ -243,7 +244,7 @@ def main() -> None:
                               "存档实测：扰动问题构建 + 66×池规模解码；"
                               f"backend={sorted(set(backends))}；非本次重跑"))
 
-    # ---------- 4. MILP 认证（每规模 6 方法 × Γ∈{1,2,3,12} 各一次 = 24 样本）
+    # ---------- 4. MILP 精确求解（每规模 6 方法 × Γ∈{1,2,3,12} 各一次 = 24 样本）
     for n in scales:
         vals, cpus = [], []
         metas = []
@@ -263,11 +264,11 @@ def main() -> None:
                 metas.append((g, len(eq), ex, gr))
         rows.append(summarize(vals, "milp_certify",
                               "exact_mstar (MILP/HiGHS + greedy stop)", n, 1,
-                              "Γ=1/2/3/12 各 6 方法；样本等价带中位="
+                              "Γ=1/2/3/12 各 6 方法；样本容差带中位="
                               f"{int(np.median([x[1] for x in metas]))}，m* 中位="
                               f"{np.median([x[2] for x in metas]):.0f}；不含读档", cpus))
 
-    # ---------- 4b. 主档补测：Γ=2 的 MILP、m=5 的菜单提取（各规模 10 次）
+    # ---------- 4b. 主档补测：Γ=2 的 MILP、m=5 的方案子集提取（各规模 10 次）
     vals, cpus = [], []
     for n in scales:
         insts = [i for i in REOPT_INSTANCES if int(i.split("_")[0][3:]) == n]
@@ -284,7 +285,7 @@ def main() -> None:
             vals.append(time.perf_counter() - t0)
             cpus.append(time.process_time() - c0)
     rows.append(summarize(vals, "milp_certify", "exact_mstar, Γ=2 main cell (pooled)", None, 1,
-                          "三规模各 10 次；主工作点认证成本", cpus))
+                          "三规模各 10 次；主要设置精确求解成本", cpus))
 
     vals, cpus = [], []
     for n in scales:
@@ -302,9 +303,9 @@ def main() -> None:
             vals.append(time.perf_counter() - t0)
             cpus.append(time.process_time() - c0)
     rows.append(summarize(vals, "menu_extract", "extract_menu, m=5 (pooled)", None, 1,
-                          "三规模各 10 次；认证菜单 m=5 的提取成本", cpus))
+                          "三规模各 10 次；方案子集 m=5 的提取成本", cpus))
 
-    # ---------- 5. 单次角点重解（读存档 elapsed_s）
+    # ---------- 5. 单次实现重解（读存档 elapsed_s）
     by_n = {}
     for inst in REOPT_INSTANCES:
         n = int(inst.split("_")[0][3:])
@@ -316,7 +317,7 @@ def main() -> None:
     for n in sorted(by_n):
         rows.append(summarize(by_n[n], "corner_reopt", f"reopt npz elapsed_s (N={n})",
                               n, 1,
-                              "存档实测墙钟（KCEA 9000N FE，单角点）；非本次重跑"))
+                              "存档实测墙钟（KCEA 9000N FE，单实现）；非本次重跑"))
     all_e = [v for n in by_n for v in by_n[n]]
     rows.append(summarize(all_e, "corner_reopt", "reopt npz elapsed_s (all scales)",
                           None, 1, "N=24/48/100 混合"))
@@ -365,7 +366,7 @@ def main() -> None:
         "  为战役存档实测（非本次重跑）；backend 见各行 note。",
         "- milp_certify：exact_mstar 一次调用（MILP + 贪心停止数）；读档在计时外。",
         "- corner_reopt：直接取 reopt npz 的 config.elapsed_s（KCEA，9000N FE），非本次重跑。",
-        "- 每规模每段 n=18（6 方法 × 3 样本；菜单提取为 6 方法 × m∈{1,3,5}；",
+        "- 每规模每段 n=18（6 方法 × 3 样本；方案子集提取为 6 方法 × m∈{1,3,5}；",
         "  MILP 为 6 方法 × Γ∈{1,2,3,12}），三规模合计 54 个样本。",
         "- median_s 为墙钟（perf_counter）；median_cpu_s 为进程 CPU 时间（process_time），",
         "  在机器有外部负载时更接近隔离墙钟；两者接近说明测量时无抢占。",

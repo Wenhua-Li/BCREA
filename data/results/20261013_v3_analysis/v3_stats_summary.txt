@@ -17,11 +17,11 @@ all    deg_in_band_mean  BCREA-strict nominal     300 300/  0/  0  -4.5567 6.08e
 all    deg_in_band_mean  BCREA-strict pessimistic 300  56/244/  0  +1.2454 6.05e-37 1.21e-36 +0.846
 all    deg_in_band_mean  BCREA-strict sampled-WC  300  45/255/  0  +0.3987 7.90e-38 2.37e-37 +0.856
 all    deg_in_band_mean  BCREA-strict NSGA-II     300  81/219/  0  +0.2204 7.63e-21 7.63e-21 +0.624
-all    best_nominal      BCREA-band   nominal     300   0/299/  1  -0.4480 6.05e-51 2.42e-50 -1.000
-all    best_nominal      BCREA-band   pessimistic 300 173/114/ 13  +0.3520 1.34e-17 1.34e-17 +0.582
-all    best_nominal      BCREA-band   sampled-WC  300   5/238/ 57  -0.2880 3.37e-41 1.01e-40 -0.994
-all    best_nominal      BCREA-band   NSGA-II     300  29/235/ 36  -0.1280 1.72e-29 3.45e-29 -0.800
-all    best_nominal      BCREA-strict nominal     300   0/249/ 51  -0.3520 1.15e-42 4.60e-42 -1.000
-all    best_nominal      BCREA-strict pessimistic 300 191/ 89/ 20  +0.5440 4.17e-23 8.34e-23 +0.682
-all    best_nominal      BCREA-strict sampled-WC  300  49/219/ 32  -0.1920 2.97e-37 8.92e-37 -0.898
-all    best_nominal      BCREA-strict NSGA-II     300  88/158/ 54  -0.0320 6.26e-05 6.26e-05 -0.294
+all    best_nominal      BCREA-band   nominal     300   0/230/ 70  -0.4480 1.64e-39 6.56e-39 -1.000
+all    best_nominal      BCREA-band   pessimistic 300 172/ 95/ 33  +0.3520 2.69e-19 2.69e-19 +0.634
+all    best_nominal      BCREA-band   sampled-WC  300   3/226/ 71  -0.2880 3.32e-39 9.96e-39 -0.998
+all    best_nominal      BCREA-band   NSGA-II     300  29/200/ 71  -0.1280 1.69e-26 3.39e-26 -0.812
+all    best_nominal      BCREA-strict nominal     300   0/230/ 70  -0.3520 1.46e-39 5.85e-39 -1.000
+all    best_nominal      BCREA-strict pessimistic 300 179/ 82/ 39  +0.5440 1.62e-24 3.24e-24 +0.730
+all    best_nominal      BCREA-strict sampled-WC  300   8/217/ 75  -0.1920 2.39e-35 7.17e-35 -0.953
+all    best_nominal      BCREA-strict NSGA-II     300  67/151/ 82  -0.0320 2.57e-04 2.57e-04 -0.285

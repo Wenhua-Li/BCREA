@@ -1,11 +1,14 @@
-"""MOEA 双目标基线池：NSGA-II（名义目标, 最坏退化）——回应"为什么不用多目标优化"。
+"""双目标 NSGA-II 候选池基线：最小化 (-名义目标, 最坏退化)。
 
-目标：f1 = −名义目标（最大化期望摧毁）、f2 = K 个评分场景（与 BCREA 同一套，seed 9001）上的最坏退化。
-算子复用 core.kcea（init_population/variation/Population），选择=非支配排序+拥挤距离（NSGA-II 标准）。
-最终池 = 末代第一 Pareto 前沿成员（另存 decs_all=末代全种群供备选分析）。
-与 BCREA 同 FE 口径（默认 1000·N）、同种群规模，公平对照。
+两个目标为 f1 = -f0 和 f2 = Delta，其中 Delta 在与 BCREA 相同的 K 个分层评分场景上
+计算。变异算子复用 core.kcea；环境选择使用非支配排序和拥挤距离。相同目标向量互不
+支配并保留在同一非支配层。
 
-服务器任务行样例：
+输出为末代种群的第一非支配层（近似前沿），另存末代全种群 decs_all 供备选分析。
+正式任务按统一 decode_budget 计数；旧 CLI 路径使用 nominal FEs，并另行记录实际
+解码计数。公共方法比较仍以 run_pool_scan.py 生成的评估网格为准。
+
+任务行样例（仓库根，演示旧 --fes 接口）：
   PYTHONPATH=. $PYTHON experiments/run_nsga2_pool.py --scenario data/scenarios/tevc/Info_enemy_1.mat \
       --seed 1 --fes 1000x --out <结果目录>/moea_i1_s01.npz
 """
@@ -28,7 +31,7 @@ from core.scenarios import load_enemy
 def pareto_fronts(f1: np.ndarray, f2: np.ndarray) -> list[np.ndarray]:
     """两目标（都最小化）非支配分层：按 f1 排序扫 f2 运行最小值，逐层剥。返回下标数组列表。
 
-    并列目标向量（f1、f2 均相等）互不支配，必须同层（评审 GPT-B3：旧版严格 `<` 把并列逐层拆开）。
+    相同目标向量（f1、f2 均相等）互不支配，必须属于同一非支配层。
     """
     idx = np.arange(len(f1))
     fronts = []
@@ -89,8 +92,7 @@ def run_nsga2(nominal: SWTAProblem, scen_probs: list[SWTAProblem], seed: int,
         for r, fr in enumerate(fronts):
             rank[fr] = r
             cd_all[fr] = crowding(-pop.objs, deg, fr)
-        # 锦标赛：字典序比 (rank 升序, 拥挤距离降序)——不做数值归一化，
-        # 拥挤距离含 inf（边界点），旧版 inf/inf=NaN 会污染 mating（评审 GPT-B3）
+        # 拥挤距离含 inf（边界点）；字典序比较不执行 inf/inf 归一化，避免产生 NaN
         a = rng.integers(0, len(pop), size=len(pop))
         b = rng.integers(0, len(pop), size=len(pop))
         a_wins = (rank[a] < rank[b]) | ((rank[a] == rank[b]) & (cd_all[a] > cd_all[b]))
@@ -140,12 +142,12 @@ def run_nsga2(nominal: SWTAProblem, scen_probs: list[SWTAProblem], seed: int,
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="MOEA 双目标基线（NSGA-II：名义 vs 最坏退化）")
+    ap = argparse.ArgumentParser(description="双目标 NSGA-II 候选池基线：-名义目标与最坏退化")
     ap.add_argument("--scenario", required=True)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--fes", default="1000x")
     ap.add_argument("--decode-budget", type=int, default=None,
-                    help="真实解码总预算（v3 统一口径）；给了就按它卡终止，--fes 仅作名义参考")
+                    help="实际解码总预算；设置后据此终止，--fes 仅作 nominal FE 参考")
     ap.add_argument("--delta", type=float, default=0.30)
     ap.add_argument("--gamma", type=int, default=2)
     ap.add_argument("--n-scen", type=int, default=8)
@@ -176,7 +178,7 @@ def main() -> None:
         decs_all=pop.decs, objs_all=pop.objs, deg_all=deg,
         config=json.dumps({**cfgd, "scenario": str(args.scenario), "n_target": n_t}),
     )
-    print(f"MOEA 池完成：N={n_t} 前沿={len(front1)}/{len(pop)} 名义最优={pop.objs.max():.4f} "
+    print(f"NSGA-II 候选池完成：N={n_t} 近似前沿={len(front1)}/{len(pop)} 名义最优={pop.objs.max():.4f} "
           f"前沿退化∈[{deg[front1].min():.3f},{deg[front1].max():.3f}] "
           f"真实解码={cfgd['actual_decode_evals']}/{cfgd['decode_budget']} "
           f"用时={elapsed:.0f}s -> {out}",

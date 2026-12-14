@@ -2,16 +2,16 @@
 
 一个 SWTA 问题 = 目标数据（EnemyInfo，来自 .mat）+ 防御方部署参数（DefenseParams）。
 构建时对每个目标预计算：
-  - 可选组合 combination：哪些（发射车, 雷达）对能打到它，附最大命中概率；
-  - 命中概率表 pkill：每对（发射车, 雷达）每个轨迹时段的
-    [命中概率, 发射时刻, 当前飞行时刻, 导弹飞行时长]，按命中概率降序、发射时刻升序排好，
+  - 可选组合 combination：哪些（发射单元, 雷达）对可与目标交战，附最大命中概率；
+  - 命中概率表 pkill：每对（发射单元, 雷达）每个轨迹时段的
+    [命中概率, 发射时刻, 当前飞行时刻, 交战轮次飞行时长]，按命中概率降序、发射时刻升序排好，
     尾部全零行已截断（解码器据此知道走到头了）；
-  - abandon：完全打不到的目标。
+  - abandon：完全无法交战的目标。
 
-时间窗、弹药限量等约束参数也在这里（解码器只读）。
+时间窗、发射单元配额等约束参数也在这里（解码器只读）。
 
 口径说明（与代码-论文差异有关，2026-10-02 移植时核定）：
-  - 前作 MATLAB 默认部署：6 雷达 / 6 发射车 / 每车 15 弹 / 每雷达 10 通道；
+  - 前作 MATLAB 默认部署：6 雷达 / 6 发射单元 / 每发射单元 15 rounds / 每雷达 10 通道；
     论文 MADRA-LIB 各实例的部署不同（P3 是 6/6/5/5），要复现某个实例就用
     DefenseParams(...) 覆盖对应字段。
   - MATLAB 的雷达方位角判断没有做 ±180° 环绕（abs(角差)<Theta 直接比），
@@ -26,7 +26,7 @@ import numpy as np
 
 from core.scenarios import EnemyInfo
 
-# 前作 ParameterSetting.m 里的常量（rKill/pKill 六种雷达×六种导弹全部同值，只存一份）
+# 前作 ParameterSetting.m 里的常量（rKill/pKill 六种雷达×六种发射单元全部同值，只存一份）
 # rKill 行=目标类型 1..3，列=5 个拦截远/近界半径（公里）
 R_KILL = np.array(
     [
@@ -56,8 +56,8 @@ class DefenseParams:
 
     dT: float = 0.8  # 时间离散步长（秒）
     preT: float = 15.0  # 命中前需要的连续跟踪时长（秒）
-    max_missiles: int = 3  # 每个目标最多几发（Target.MaxMissiles）
-    allow_multi: bool = True  # false 时每目标只允许一发
+    max_missiles: int = 3  # 每个目标最多交战轮数（Target.MaxMissiles）
+    allow_multi: bool = True  # false 时每目标只允许一轮交战
     mode_fire: int = 2  # 1=集火（相邻命中间隔 [0,5]），2=分火（[10,15]）
     delta_t2: float = 10.0
     delta_t3: float = 15.0
@@ -74,18 +74,18 @@ class DefenseParams:
     radar_theta: np.ndarray = field(default_factory=lambda: np.array([70.0] * 6))  # 探测半张角（度），按雷达类型
     radar_coefficient: np.ndarray = field(default_factory=lambda: np.ones((6, 3)))  # 雷达类型×目标类型的通道占用系数
 
-    # —— 扰动钩子（2026-10-02 增量新增，默认 None = 行为与之前完全一致，见总账第十七笔）——
-    # 按"部"的探测威力 (nR,3)，设置后优先于 radar_R 的按类型查表；用于逐部缩水的不确定扰动
+    # —— 扰动钩子（默认 None 时保持原有行为）——
+    # 按雷达单元的探测范围 (nR,3)；设置后优先于 radar_R 的按类型查表，用于逐实例—种子对退化
     radar_R_unit: np.ndarray | None = None
-    # 按"发射车"的杀伤边界缩放 (nW,)，乘在 R_KILL 半径上；用于逐车缩水的不确定扰动
+    # 按发射单元的交战边界缩放 (nW,)，乘在 R_KILL 半径上；兼容字段名保持不变
     rkill_scale_unit: np.ndarray | None = None
 
-    # 发射车（默认 6 部，各带 1..6 型导弹）
-    missile_location: np.ndarray = field(default_factory=lambda: _DEFAULT_RADAR_LOCATION.copy())  # 前作里发射车与雷达同位部署
+    # 发射单元（默认 6 部，各带 1..6 型发射单元）
+    missile_location: np.ndarray = field(default_factory=lambda: _DEFAULT_RADAR_LOCATION.copy())  # 前作里发射单元与雷达同位部署
     missile_type: np.ndarray = field(default_factory=lambda: np.array([1, 2, 3, 4, 5, 6]))
-    missile_v: np.ndarray = field(default_factory=lambda: np.array([0.5] * 6))  # 按导弹型号
+    missile_v: np.ndarray = field(default_factory=lambda: np.array([0.5] * 6))  # 按发射单元型号
     missile_theta: float = 70.0  # 发射方向与目标飞行方向的夹角上限（度）
-    missile_load_limit: np.ndarray = field(default_factory=lambda: np.array([15] * 6))  # 按导弹型号的每车弹数上限
+    missile_load_limit: np.ndarray = field(default_factory=lambda: np.array([15] * 6))  # 各发射单元型号的 rounds 上限
 
     # 目标类型参数
     target_v: np.ndarray = field(default_factory=lambda: np.array([0.2, 0.1, 0.05]))  # 三类目标的速度
@@ -116,7 +116,7 @@ class DefenseParams:
 class TargetModel:
     """单个目标的预处理结果（CalMissileSeeTarget 对一个目标的输出）。
 
-    pkill[(发射车下标, 雷达下标)] 是 (m,4) 数组：列 = [P, 发射时刻, 飞行时刻, 导弹飞行时长]，
+    pkill[(发射单元下标, 雷达下标)] 是 (m,4) 数组：列 = [P, 发射时刻, 飞行时刻, 发射单元飞行时长]，
     只保留 P>0 的行（原表尾部全零行截断，走到头即不可行）。
     """
 
@@ -125,7 +125,7 @@ class TargetModel:
     def __init__(self, T: int, nP: int, combination: np.ndarray, pkill: dict[tuple[int, int], np.ndarray]):
         self.T = T  # 目标总飞行时长（秒）
         self.nP = nP  # 轨迹离散步数
-        self.combination = combination  # (k,3)：[发射车下标, 雷达下标, 最大命中概率]
+        self.combination = combination  # (k,3)：[发射单元下标, 雷达下标, 最大命中概率]
         self.pkill = pkill
 
 
@@ -185,7 +185,7 @@ class SWTAProblem:
             & (dist_r < R_eff[None, :])
         )  # (nP, nR)
 
-        # 发射车可达性：数落入几个拦截环（5=进最小内界，视为不可打）
+        # 发射单元可达性：数落入几个拦截环（5=进最小内界，视为不可打）
         dist_m = np.linalg.norm(track[:, None, :] - p.missile_location[None, :, :], axis=2)  # (nP, nW)
         ring = np.zeros((nP, p.n_missile))
         rk_scale = p.rkill_scale_unit[None, :] if p.rkill_scale_unit is not None else 1.0  # 扰动钩子
@@ -211,7 +211,7 @@ class SWTAProblem:
             launch_t = t_axis - fly_t
             for k in range(p.n_radar):
                 tmp_p = ring[:, j] * see_r[:, k]
-                # 命中精度修正：雷达 k 的标定精度按"目标-发射车距离"分段（前作口径）
+                # 命中精度修正：雷达 k 的标定精度按"目标-发射单元距离"分段（前作口径）
                 ra = radar_acc[k]
                 ca = np.full(nP, ra)
                 ca = np.where(d <= 10, ra - 2.0, ca)

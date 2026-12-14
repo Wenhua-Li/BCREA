@@ -1,21 +1,14 @@
 # -*- coding: utf-8 -*-
-"""BCREA 论文配图统一样式 v3（2026-10-13 整改方案 §8）。
+"""BCREA 论文配图统一样式。
 
 用法（每个图脚本开头）：
     import style
     style.apply()          # 必须在 import matplotlib.pyplot 之前
     import matplotlib.pyplot as plt
 
-规范细节见同目录 STYLE.md；这里是可执行的设计令牌：
-- 字号：正文 9pt，地板 8pt（刻度/图例），面板标签 10pt 加粗——低于地板重排版，不缩字；
-- 方法色全篇固定（METHOD）：band/strict 同蓝色族、实线/虚线区分；nominal 灰；基线固定色；
-- 线宽层级：数据 1.2 / 强调 1.8 / 参考 0.8 虚线；
-- 坐标：去上/右边框，仅 y 向细网格；图例无框；
-- 尺寸：单栏 88.9mm / 跨栏 182mm（IEEE 双栏）；
-- 输出：PDF 进 paper/figures/，PNG 预览进 code/figure/build/。
-
-数据铁律：性能图只读 data/results/ 本轮锁定批次，脚本开头用 require_batch() 核对；
-示意图（fig1/fig3）不读实验数据。正确解释器是 py -3.11。
+规范见同目录 STYLE.md。PDF 写入 paper/figures/，PNG 预览写入 figures/build/。
+性能图只读 data/results/ 中的正式批次，脚本开头用 require_batch() 核对；
+Fig.1 和 Fig.3 的 PPT 示意图不读实验数据。本机使用 py -3.11。
 """
 from pathlib import Path
 import sys
@@ -33,8 +26,8 @@ BATCH_V3 = "20261013_v3"
 
 # ---------- 尺寸（mm→inch） ----------
 MM = 1.0 / 25.4
-SINGLE_COL = 88.9 * MM    # 单栏图宽（IEEE 3.5in）
-DOUBLE_COL = 182 * MM     # 跨栏图宽（IEEE 7.16in，figure*）
+SINGLE_COL = 82.5 * MM    # 单栏图宽（SCIS 版心 (172-7)/2 mm）
+DOUBLE_COL = 172 * MM     # 跨栏图宽（SCIS 版心 210-2*19 mm，figure*）
 
 # ---------- Okabe-Ito 色盲安全色板 ----------
 OI = {
@@ -52,7 +45,7 @@ TINT = {
 # 六方法统一样式：键 = results npz 的 config["method"]（唯一事实来源）。
 # band/strict 同蓝色族，实线/虚线 + 不同标记双编码；nominal 灰。
 METHOD = {
-    "nominal_kcea":       {"color": OI["grey"],       "label": "Nominal KCEA",        "marker": "o", "ls": "-"},
+    "nominal_kcea":       {"color": OI["grey"],       "label": "Nominal pool",        "marker": "o", "ls": "-"},
     "pessimistic_resolve": {"color": OI["vermillion"], "label": "Pessimistic re-solve", "marker": "^", "ls": "-"},
     "nsga2":              {"color": OI["green"],      "label": "NSGA-II",             "marker": "v", "ls": "-"},
     "sampled_worst_case": {"color": OI["purple"],     "label": "Sampled worst-case",  "marker": "P", "ls": "-"},
@@ -86,7 +79,7 @@ def apply():
         "font.size": 9,
         "axes.titlesize": 9,
         "axes.labelsize": 9,
-        "xtick.labelsize": 8,      # 项目地板 8pt，禁止更低
+        "xtick.labelsize": 8,      # 源字号地板抬高，保证落版缩放后仍 >=8pt
         "ytick.labelsize": 8,
         "legend.fontsize": 8,
         # 线与坐标轴
@@ -132,6 +125,16 @@ def require_batch(name=BATCH_V3):
     return d
 
 
+def require_analysis(name=BATCH_V3):
+    """核对分布式分析层存在；只读处理结果的图不要求原始批次。"""
+    d = RESULTS / f"{name}_analysis"
+    if not d.is_dir():
+        raise SystemExit(
+            f"[style] 分析层缺失: {d}\n"
+            f"只读处理结果的图需要 {name}_analysis；请随仓库保留或重新生成该目录。")
+    return d
+
+
 def load_io():
     """按文件路径加载同目录 io.py 并缓存为模块 figure_io。
 
@@ -157,6 +160,6 @@ def save(fig, name):
     """最终 PDF 进 paper/figures/，PNG 预览进 figures/build/。"""
     QA_DIR.mkdir(parents=True, exist_ok=True)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    fig.savefig(OUT_DIR / f"{name}.pdf")
+    fig.savefig(OUT_DIR / f"{name}.pdf", bbox_inches=None, pad_inches=0)
     fig.savefig(QA_DIR / f"{name}.png")
     print(f"[style] saved {OUT_DIR / name}.pdf | {QA_DIR / name}.png")

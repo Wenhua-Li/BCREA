@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
-"""GPU 后端验收测试（2026-10-16）：CUDA 融合内核与 CPU 解码逐位一致。
+"""GPU 后端验收：CUDA 融合内核与 CPU 构造式解码逐位一致。
 
 覆盖：
-  1. 随机解池（i1 / gen100，正常与扰动问题）：objs/kill_prob/fail/kdg/tasks 全字段逐位一致；
-  2. 真实历史解池（data/results/20261013_v3/pools/*.npz）复算逐位一致，并与池内
-     objs 存档一致（扫描/分析直接吃这些数，口径不能动）；
-  3. infeasible_ok=False 的抛错路径：CPU/GPU 报同一处不可行分配（含打不到目标的占位解）；
-  4. run_kcea / run_bcrea 的 CPU 与 GPU 后端轨迹逐位一致（同一随机数流、同一选择）。
+  1. 随机候选池（基准与生成实例、名义与扰动问题）：objs/kill_prob/fail/kdg/tasks 全字段一致；
+  2. 原始历史候选池（data/results/20261013_v3/pools/*.npz）：CPU/GPU 重算一致，
+     并与池内 objs 存档一致；
+  3. infeasible_ok=False：CPU/GPU 对同一不可行分配抛出一致错误；
+  4. run_kcea / run_bcrea：同一随机数流和选择规则下，CPU/GPU 搜索轨迹逐位一致。
 
-GPU 不可用时全部跳过（打印 SKIP）。跑法（仓库根）：
+GPU 不可用时全部跳过；公开包没有原始 pools 时仅跳过历史池回归（打印 SKIP）。
+跑法（仓库根）：
     PYTHONPATH=. py -3.11 tests/test_gpu_backend.py
 """
 import json
@@ -34,7 +35,7 @@ def _gpu() -> bool:
 
 
 def _rand_pool(prob: SWTAProblem, n: int, seed: int) -> np.ndarray:
-    """从每个目标的可选组合里随机采样解池（含打不到目标：留 [0,0] 占位）。"""
+    """从每个目标的可选组合里随机采样解池（含无法交战目标：留 [0,0] 占位）。"""
     rng = np.random.default_rng(seed)
     decs = np.zeros((n, prob.max_missiles, prob.n_target, 2), dtype=np.int16)
     for i in range(n):
@@ -110,6 +111,9 @@ def test_perturbed_pool_bitwise():
 
 
 def test_real_pools_match_archive():
+    if not POOLS.is_dir():
+        print("SKIP test_real_pools_match_archive（原始 pools 未随公开包分发）")
+        return
     if not _gpu():
         print("SKIP test_real_pools_match_archive（GPU 不可用）")
         return

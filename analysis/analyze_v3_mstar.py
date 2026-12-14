@@ -1,18 +1,21 @@
 # -*- coding: utf-8 -*-
-"""v3 阶段1-A：m* 精确覆盖数重算（只读 20261013_v3，不跑搜索）。
+"""只读 20261013_v3，使用 MILP 重算精确最小子集大小 m*，不启动优化搜索。
 
-对全部 1800 个解池 × δ=0.3 主档 × Γ∈{1,2,3,12}（scans 的 d30_g1/g2/g3/g12 四格）：
-  - exact_mstar：MILP（scipy.optimize.milp / HiGHS）求把整池 RC 抬到 rc_full−eps 所需的最少方案数
-  - greedy_rc_select 的停止数（贪心要几个才达标）
-  - rc_full / eps / 等价带规模
-口径与 analyze_hardfix.exact_mstar 完全一致（eps=0.01，S 限定在名义等价带 eq_idx 上）。
-  m* 是"认证菜单最少要几个方案"的精确值；贪心停止数是启发式菜单大小。
+对全部 1800 个候选池 × δ=0.3 × Γ∈{1,2,3,12}（scans 的 d30_g1/g2/g3/g12 四格）：
+  - exact_mstar：在名义容差带候选集上，用 scipy.optimize.milp / HiGHS 求保持
+    RC >= rc_full-eps 所需的最少方案数；rc_full 为该容差带候选集的切换后的最坏目标值
+  - greedy_stop：同一阈值下贪心抽取达到覆盖要求所需的方案数
+  - 同时记录 rc_full、eps 和容差带规模
+精确性仅对给定候选集、枚举扰动实现和 eps=0.01 成立；m* 不表示全局最优方案子集。
+贪心停止数仅作启发式对照。
 
 输出（data/results/20261013_v3_analysis/）：
-  v3_mstar.csv        1800×4 = 7200 行，逐池逐 Γ
-  v3_mstar_dist.csv   规模×方法×Γ 的 m* / 贪心 分布计数
-  v3_mstar_summary.txt 人读摘要（中位数表 + 塌为 1 的比例）
-  v3_mstar_brute_check.csv  随机 5 个小池的暴力枚举核对
+  v3_mstar.csv        1800×4 = 7200 行，逐候选池逐 Γ
+  v3_mstar_dist.csv   规模×方法×Γ 的 m* / 贪心停止数分布
+  v3_mstar_summary.txt 人读摘要（中位数表与 m*=1 的比例）
+  v3_mstar_brute_check.csv  小候选池的子集穷举核对
+  v3_eps_sensitivity.csv    Γ=2 时四档绝对 ε 下的 m* 分布（规模×方法×ε）
+  v3_milp_gap_check.csv     180 个候选池上默认设置与 gap=0 的一致性抽查
 
 跑法（仓库根）：
   py -3.11 -X utf8 analysis/analyze_v3_mstar.py
@@ -44,6 +47,9 @@ from analyze_v3 import (  # noqa: E402
 GAMMAS = [1, 2, 3, 12]
 DELTA = 0.3
 EPS = 0.01
+GAMMA_MAIN = 2                    # 主要设置的 Γ，ε 敏感性与 gap 抽查都在这一格
+EPS_GRID = (0.0, 0.01, 0.05, 0.10)
+GAP_CHECK_SEED = 20261030         # 每个（规模×方法×实例）抽一个种子做 gap=0 复核
 BRUTE_N = 5
 BRUTE_CAP = 4
 HIST_M = 12     # m* 直方图列 1..12
@@ -108,10 +114,10 @@ def greedy_stop(S: np.ndarray, thr: float) -> int:
 
 
 def exact_mstar(S: np.ndarray, eps: float = EPS) -> tuple[int | None, int, float, bool]:
-    """S: (n_scen, n_plans)。返回 (exact, greedy_stop, rc_full, milp_ok)。
+    """S 形状为 (n_realizations, n_plans)，返回 (exact, greedy_stop, rc_full, milp_ok)。
 
-    与 analyze_hardfix.exact_mstar 同口径（MILP + 贪心停止数），贪心改为达标即停，
-    结果与"跑满整池再找停止点"逐点一致。
+    rc_full 与 exact 均限定为输入的容差带候选集和 eps；MILP 求精确最小子集大小，
+    greedy_stop 仅用于启发式对照。
     """
     rc_full = robust_coverage(S, np.arange(S.shape[1]))
     t = rc_full - eps
@@ -122,6 +128,34 @@ def exact_mstar(S: np.ndarray, eps: float = EPS) -> tuple[int | None, int, float
     exact = int(round(float(res.fun))) if ok else None
     g = greedy_stop(S, t)
     return exact, g, rc_full, ok
+
+
+def milp_strict(S: np.ndarray, eps: float = EPS) -> int | None:
+    """gap=0 的集合覆盖 MILP，与 exact_mstar 同构，用于核对默认求解设置。"""
+    rc_full = robust_coverage(S, np.arange(S.shape[1]))
+    A = (S >= rc_full - eps).astype(float)
+    res = milp(np.ones(S.shape[1]), integrality=np.ones(S.shape[1]),
+               bounds=Bounds(0, 1), constraints=LinearConstraint(A, 1, np.inf),
+               options={"mip_rel_gap": 0.0})
+    return int(round(float(res.fun))) if res.success else None
+
+
+def exact_mstar_subset(S: np.ndarray, eps: float = EPS) -> tuple[int | None, np.ndarray, float, bool]:
+    """与 exact_mstar 同口径，但 additionally 返回 MILP 的最优子集下标。
+
+    贪心在 m=m* 处没有覆盖保证（RC 非次模），部署子集应取本函数的最优解。
+    返回 (exact, members_local, rc_full, milp_ok)。
+    """
+    rc_full = robust_coverage(S, np.arange(S.shape[1]))
+    A = (S >= rc_full - eps).astype(float)
+    res = milp(np.ones(S.shape[1]), integrality=np.ones(S.shape[1]),
+               bounds=Bounds(0, 1), constraints=LinearConstraint(A, 1, np.inf))
+    ok = bool(res.success)
+    if not ok:
+        return None, np.zeros(0, int), rc_full, False
+    y = np.rint(res.x).astype(int)
+    members = np.flatnonzero(y)
+    return int(round(float(res.fun))), members, rc_full, True
 
 
 def brute_mstar(S: np.ndarray, eps: float = EPS, cap: int = BRUTE_CAP) -> tuple[int | None, int]:
@@ -139,7 +173,7 @@ def brute_mstar(S: np.ndarray, eps: float = EPS, cap: int = BRUTE_CAP) -> tuple[
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="v3 精确覆盖数 m* 重算")
+    ap = argparse.ArgumentParser(description="v3 精确最小子集大小 m* 重算")
     ap.add_argument("--out", default=str(DEFAULT_OUT))
     ap.add_argument("--limit", type=int, default=0, help="冒烟：只取实例顺序前 N 个")
     ap.add_argument("--brute-seed", type=int, default=20261019)
@@ -160,6 +194,16 @@ def main() -> None:
     cache: dict[tuple[str, str, int], dict] = {}
     rng = random.Random(args.brute_seed)
     brute_candidates: list[tuple[str, str, int]] = []
+    # gap=0 抽查单元：每个（规模×方法×实例）抽一个种子，抽样顺序与种子写死
+    gap_rng = random.Random(GAP_CHECK_SEED)
+    gap_set: set[tuple[str, str, int]] = set()
+    for n in (24, 48, 100):
+        for m in METHODS:
+            for i in inst_order:
+                if inst_meta(i)[0] == n:
+                    gap_set.add((m, i, gap_rng.choice(SEEDS)))
+    eps_acc: dict[tuple, dict] = {}
+    gap_rows: list[dict] = []
     t0 = time.time()
     for mi, method in enumerate(METHODS):
         for inst in inst_order:
@@ -183,6 +227,21 @@ def main() -> None:
                         "ratio_exact_over_greedy": (ex / gr) if (ex is not None and gr) else None,
                     })
                     cache[(method, inst, s, g)] = {"S": S, "ex": ex, "greedy": gr, "rc": rc}
+                    if g == GAMMA_MAIN:
+                        # ε 敏感性：主要设置下四档绝对 ε 各求一次精确 m*
+                        for e in EPS_GRID:
+                            ex_e = exact_mstar(S, e)[0]
+                            a = eps_acc.setdefault((n, method, e), {"mstars": []})
+                            if ex_e is not None:
+                                a["mstars"].append(ex_e)
+                        if (method, inst, s) in gap_set:
+                            strict = milp_strict(S, EPS)
+                            gap_rows.append({
+                                "method": method, "instance": inst, "seed": s, "n_target": n,
+                                "eq_size": int(len(eq)),
+                                "mstar_default": ex, "mstar_gap0": strict,
+                                "agree": int(strict == ex),
+                            })
         print(f"  [{mi + 1}/{len(METHODS)}] {method} 完（{time.time() - t0:.1f}s）", flush=True)
 
     n1 = write_rows(out / "v3_mstar.csv",
@@ -231,6 +290,29 @@ def main() -> None:
     n2 = write_rows(out / "v3_mstar_dist.csv", fields_dist, dist_rows)
     print(f"v3_mstar_dist.csv 写 {n2} 行（直方图列到 {hist_fields[-1]}）", flush=True)
 
+    # ---------- ε 敏感性（Γ=2，四档绝对 ε）
+    eps_rows = []
+    for (n, method, e), a in sorted(eps_acc.items()):
+        ms = a["mstars"]
+        eps_rows.append({
+            "n_target": n, "method": method, "gamma": GAMMA_MAIN, "eps": e,
+            "n_units": len(ms),
+            "mstar_median": med(ms),
+            "share_mstar_1": round(float(np.mean([v == 1 for v in ms])), 4) if ms else "",
+            "mstar_max": max(ms) if ms else "",
+        })
+    n4 = write_rows(out / "v3_eps_sensitivity.csv",
+                    ["n_target", "method", "gamma", "eps", "n_units", "mstar_median",
+                     "share_mstar_1", "mstar_max"], eps_rows)
+    print(f"v3_eps_sensitivity.csv 写 {n4} 行", flush=True)
+
+    # ---------- MILP 默认设置与 gap=0 的一致性抽查
+    n5 = write_rows(out / "v3_milp_gap_check.csv",
+                    ["method", "instance", "seed", "n_target", "eq_size",
+                     "mstar_default", "mstar_gap0", "agree"], gap_rows)
+    print(f"v3_milp_gap_check.csv 写 {n5} 行；默认与 gap=0 一致 "
+          f"{sum(r['agree'] for r in gap_rows)}/{len(gap_rows)}", flush=True)
+
     # ---------- 暴力核对（随机 5 个 24 目标池 + 5 个 m*>1 的非平凡池，δ=0.3, Γ=2）
     rng.shuffle(brute_candidates)
     picked = []
@@ -267,8 +349,8 @@ def main() -> None:
     print(f"v3_mstar_brute_check.csv 写 {n3} 行", flush=True)
 
     # ---------- 人读摘要
-    lines = ["v3 精确覆盖数 m*（δ=0.3，eps=0.01，名义等价带内；MILP/HiGHS）", "",
-             f"数据：{SCAN_DIR.parent}（只读）；{len(rows)} 次 MILP；用时 {time.time() - t_start:.1f}s", ""]
+    lines = ["v3 精确最小子集大小 m*（δ=0.3，eps=0.01，名义容差容差带内；MILP/HiGHS）", "",
+             f"数据：{SCAN_DIR.parent.relative_to(HERE.parent)}（只读）；{len(rows)} 次 MILP；用时 {time.time() - t_start:.1f}s", ""]
     lines.append("每格：m* 中位 [Q25,Q75] / 贪心中位 / m*=1 比例（n=10 种子×该规模实例数）")
     lines.append("规模  方法          Γ=1              Γ=2              Γ=3              Γ=12")
     for n in (24, 48, 100):
@@ -289,7 +371,7 @@ def main() -> None:
                 lines.append(f"{n:>4}  {SHORT[method]:12s} " + " ".join(f"{c:16s}" for c in cells))
     lines.append("")
     lines.append("读法：Γ 越小（扰动越集中）m* 越可能 >1；Γ=12 是单场景全缩水，m*=1 必然。")
-    lines.append("贪心停止数远大于 m* 的格 = 贪心菜单严重高估所需方案数。")
+    lines.append("贪心停止数远大于 m* 的格 = 贪心方案子集严重高估所需方案数。")
     lines.append("")
     bad = [r for r in rows if not r["milp_ok"]]
     lines.append(f"MILP 失败单元：{len(bad)} / {len(rows)}")

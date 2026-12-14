@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""基线单元测试（评审 GPT-B3 的两项复现检查，修复后必须通过）。
+"""基线算法回归测试：非支配并列、支配分层和拥挤距离边界。
 
 跑法（仓库根）：PYTHONPATH=. python tests/test_baselines.py
 """
@@ -9,7 +9,7 @@ from experiments.run_nsga2_pool import crowding, pareto_fronts
 
 
 def test_pareto_ties_same_front():
-    """三个完全相同的目标向量：非支配并列 → 同属第一层（旧 bug：[[0],[1],[2]]）。"""
+    """三个完全相同的目标向量互不支配，应同属第一非支配层。"""
     f = np.array([0.0, 0.0, 0.0])
     fronts = pareto_fronts(f, f)
     assert sorted(fronts[0].tolist()) == [0, 1, 2], f"并列被拆层: {fronts}"
@@ -23,7 +23,7 @@ def test_pareto_dominated_split():
 
 
 def test_crowding_inf_no_nan_in_tournament():
-    """两点前沿的拥挤距离=inf：字典序锦标赛不得产生 NaN（旧 bug：inf/inf=NaN）。"""
+    """两点近似前沿的拥挤距离为 inf：字典序锦标赛不得产生 NaN。"""
     cd = crowding(np.array([0.0, 1.0]), np.array([0.0, 1.0]), np.array([0, 1]))
     assert np.isinf(cd).all() or np.isfinite(cd).all()
     rank = np.zeros(2, dtype=int)

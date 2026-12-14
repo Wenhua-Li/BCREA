@@ -4691,7 +4691,7 @@ scan,bcrea_band_gen48_disp_01_s09.json,gen48_disp_01,bcrea_band,9,1,,,1,,,1,1,1,
 scan,bcrea_band_gen48_disp_01_s10.json,gen48_disp_01,bcrea_band,10,1,,,1,,,1,1,1,1,,1,1,1,1,1,PASS,
 scan,bcrea_strict_gen48_disp_01_s01.json,gen48_disp_01,bcrea_strict,1,1,,,1,,,1,1,1,1,,1,1,1,1,1,PASS,
 scan,bcrea_strict_gen48_disp_01_s02.json,gen48_disp_01,bcrea_strict,2,1,,,1,,,1,1,1,1,,1,1,1,1,1,PASS,
-scan,bcrea_strict_gen48_disp_01_s03.json,gen48_disp_01,bcrea_strict,3,1,,,1,,,1,1,1,1,,1,1,1,1,1,PASS,等价带边界舍入差 1 个
+scan,bcrea_strict_gen48_disp_01_s03.json,gen48_disp_01,bcrea_strict,3,1,,,1,,,1,1,1,1,,1,1,1,1,1,PASS,容差带边界舍入差 1 个
 scan,bcrea_strict_gen48_disp_01_s04.json,gen48_disp_01,bcrea_strict,4,1,,,1,,,1,1,1,1,,1,1,1,1,1,PASS,
 scan,bcrea_strict_gen48_disp_01_s05.json,gen48_disp_01,bcrea_strict,5,1,,,1,,,1,1,1,1,,1,1,1,1,1,PASS,
 scan,bcrea_strict_gen48_disp_01_s06.json,gen48_disp_01,bcrea_strict,6,1,,,1,,,1,1,1,1,,1,1,1,1,1,PASS,

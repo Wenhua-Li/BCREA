@@ -1,7 +1,7 @@
-"""读前作 .mat 场景文件里的目标（敌方）信息。
+"""读取前作 .mat 实例场景文件中的目标信息。
 
-前作的场景文件只存目标数据（起始位置、类型、航向角）；雷达、导弹等防御方
-参数在前作 ParameterSetting.m 里写死，归 model.py 管，这里不碰。
+前作场景文件只存目标数据（起始位置、类型、航向角）；雷达与发射单元等模型参数
+在前作 ParameterSetting.m 中定义，归 model.py 管理，本模块不修改。
 
 用法：
     from core.scenarios import load_enemy, load_scenarios

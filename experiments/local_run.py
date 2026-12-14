@@ -1,4 +1,4 @@
-"""本地并行任务执行器（2026-10-08 起替代原服务器流水线，规矩见 AGENTS.md 第 7 条）。
+"""本地并行任务执行器：按任务清单运行实验命令并记录逐项状态。
 
 用法（在仓库根目录执行）：
     python experiments/local_run.py --taskfile data/tasks/日期_标签.txt \
@@ -39,7 +39,7 @@ from pathlib import Path
 _NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 REPO = Path(__file__).resolve().parents[1]
-DEFAULT_JOBS = 20   # 本机口径：默认 20 个任务并行（2026-10-08 用户拍板）
+DEFAULT_JOBS = 20   # 默认进程级并行任务数；单任务 BLAS 线程数另限制为 1
 
 _write_lock = threading.Lock()   # 多线程追加 summary.txt 用
 
@@ -117,7 +117,7 @@ def run_tasks(taskfile: Path, outdir: Path, jobs: int, force: bool, gpu_jobs: in
 
     def one(idx: int, cmd: str, display: str) -> None:
         log = outdir / "logs" / f"job_{idx:05d}.log"
-        uses_gpu = bool(re.search(r"(?:^|\\s)--backend(?:=|\\s+)(?:gpu|auto)(?:\\s|$)", cmd))
+        uses_gpu = bool(re.search(r"(?:^|\s)--backend(?:=|\s+)(?:gpu|auto)(?:\s|$)", cmd))
         if uses_gpu:
             gpu_slots.acquire()
         try:

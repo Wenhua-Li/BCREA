@@ -1,24 +1,24 @@
 # -*- coding: utf-8 -*-
-"""公共只读数据层（STYLE.md 第八节）：v3 批次的六个方法、30 实例、10 种子。
+"""公共只读数据层：v3 批次的六个方法、30 实例、10 种子。
 
-只读，不产图、不写批次。图脚本统一 `import style` + `io = style.load_io()`
+只读实验档案，不产图、不写批次。图脚本统一 `import style` + `io = style.load_io()`
 （本文件与标准库同名，不能普通 import，见 style.load_io 的说明）；路径拼接、
 方法名与文件名前缀的换算、实例短码解析都只写在这里，不在各图里复制。
 
 批次布局（style.require_batch() 返回的目录下）：
-    pools/<method_prefix>_<instance>_s<seed>.npz     主池（decs/objs/trace/kill_prob/config）
-    scans/<method_prefix>_<instance>_s<seed>.json    16 格全网格扫描（cells.d30_g2 等）
-    reopt/reopt_c<a>c<b>_<instance>_s<seed>.npz      真实模式重解（5 种子）
+    pools/<method_prefix>_<instance>_s<seed>.npz     候选池（decs/objs/trace/kill_prob/config）
+    scans/<method_prefix>_<instance>_s<seed>.json    16 格公共评估网格（cells.d30_g2 等）
+    reopt/reopt_c<a>c<b>_<instance>_s<seed>.npz      实现重解（5 种子）
 分析层在 data/results/<BATCH_V3>_analysis/*.csv，用 load_analysis(name) 读。
 
 注意两个标签体系：
-  - 池 npz 的 config["method"] 用长标签（nominal_kcea / pessimistic_resolve /
+  - 候选池 NPZ 的 config["method"] 用长标签（nominal_kcea / pessimistic_resolve /
     sampled_worst_case / …），也是 style.METHOD 的键；
   - 落盘文件名用短前缀（nominal / pessimistic / nsga2 / sampled_wc / …）。
   load_pool/load_scan 会自动在两者之间换算并核对，图脚本只传长标签。
 
 导入本模块会把项目根加进 sys.path，因此可以直接 `io.equiv_set(...)` 复用
-core.robust_metrics 的等价集、贪心覆盖选择与鲁棒覆盖（图脚本不要再手写这三件套）。
+core.robust_metrics 的名义容差带、贪心覆盖抽取与切换后的最坏目标值。
 """
 import json
 import re
@@ -174,7 +174,7 @@ def load_scan(method: str, instance: str, seed: int, check: bool = True) -> dict
 
 
 def load_reopt(instance: str, comps: tuple[int, int] | list[int], seed: int, check: bool = True) -> dict:
-    """读一份真实模式重解 npz（角点问题上的 KCEA 重解）。"""
+    """读一份真实模式重解 npz（实现问题上的 KCEA 重解）。"""
     z = np.load(_require(reopt_path(instance, tuple(comps), seed)), allow_pickle=False)
     cfg = json.loads(str(z["config"]))
     if check:

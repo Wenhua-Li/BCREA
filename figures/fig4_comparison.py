@@ -1,26 +1,28 @@
 # -*- coding: utf-8 -*-
-"""Fig.4 六方法同预算主比较：名义损失 × 鲁棒覆盖（v3 正式批次）。
+"""Fig.4 六方法共同解码预算比较：相对 BCREA (band) 的逐对差值（v3 正式批次）。
 
-图级主张：同一真实解码预算 D=9000N 下，六方法占据名义-鲁棒权衡面的不同位置；
-诚实呈现——sampled worst-case 在主工作点的 RC5 上并不弱，BCREA 的卖点是带认证保证。
-数据契约（v3 pools 30 实例×6 方法×10 种子；主工作点 δ=0.3、Γ=2）：
-- 名义损失：20261013_v3_analysis/v3_nominal.csv 的 best_nominal，对"同实例全部方法全部
-  种子的 best-known 名义值"取相对损失（%）。best-known 不是已证最优，图注不得写 optimal；
-- RC5：v3_rc.csv 的 rc5 = 在名义等价带成员里贪心选 5 个方案，在 66 个 Γ=2 扰动模式上的
-  鲁棒覆盖 min_s max_{x∈X5} f_s(x)（analyze_v3.py 的 M_RC=5 口径）。
-  **必须配 scans 的公共网格**：pools 里的 deg_wc 是各方法自家训练场景上的值，跨方法不可比，
-  所以纵轴与横轴数值都取自扫描分析层，而不是池内自评。
-- 布局：1×3 三规模列（24/48/100），每列逐 run 小点 + 实例中位点 + 方法中位（IQR 杠）；
-  三列共用横轴（同一 % 标尺），100 目标列标 72.0 封顶参考线；纵轴按规模各用各的量程。
-- 预算核对：所有 run 的实际解码量 ≤ 9000·N（不超支；sampled_wc 因代数块不整除预算，
-  个别 run 比 cap 低约 0.2%），本脚本断言。
-统计：中位数+IQR（全篇同一写法）；图不塞 p 值，配对检验只在表格。
-运行：py -3.11 code/figure/fig4_comparison.py
+所有方法使用 D=9000N 的共同解码预算。本图按 STYLE.md"配对比较优先展示配对差"，
+以 BCREA (band) 为零点，画每个对手在同一实例—种子对上的两项差值：
+横轴 = 名义最优值之差，纵轴 = 五方案子集 RC5 之差（单位均为 expected destroyed targets）。
+因此读者能直接看到 Table V 上标的依据：配对差的方向不必与边际中位数一致。
+sampled worst-case 在主要设置的 RC5 更强；BCREA 的区别在于搜索中成对容差的名义让步上限。
+数据契约（30 实例×6 方法×10 种子；主要设置 δ=0.3、Γ=2）：
+- 名义最优：20261013_v3_analysis/v3_nominal.csv 的 best_nominal。
+- RC5：v3_rc.csv 的 rc5 = 在名义容差带成员中贪心选择至多 5 个方案，在 66 个 Γ=2
+  实现上的 min_s max_{x∈X5} f_s(x)（analyze_v3.py 的 M_RC=5）。
+- pools 内 deg_wc 使用各方法自己的训练评分集，不能直接跨方法比较；本图因此只用
+  公共 scans 的分析层，而不是候选池自评。
+- 布局：1×3 三规模列，逐对小点 + 方法中位（IQR 杠）；nominal 池的 RC5 差值（中位
+  −2.91/−4.43/−4.48）超出纵轴范围，沿下边框用三角标出其横轴位置并标注中位数。
+  预算断言为 actual_decode_evals ≤ 9000N。
+统计：逐对差值的中位数+IQR；配对检验在 Table S3。
+运行：py -3.11 figures/fig4_comparison.py
 """
 import style
 style.apply()
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 from matplotlib.lines import Line2D
 
 from audit_panel_alignment import require_matplotlib_panel_alignment
@@ -28,32 +30,38 @@ from audit_panel_alignment import require_matplotlib_panel_alignment
 io = style.load_io()
 C = style.OI
 
-CAP_100 = 72.0          # 100 目标列的封顶值（所有 run 的名义最优都不超过它）
-X_MAX = 16.5            # 三列共用横轴上限（最大损失 15.7%）
+OPPONENTS = ["nominal_kcea", "pessimistic_resolve", "nsga2",
+             "sampled_worst_case", "bcrea_strict"]
+REFERENCE = "bcrea_band"
 
 
-def load_runs():
-    """逐 run 表：instance/method/seed/scale/loss/rc5，附带预算核对。"""
+def load_pairs():
+    """逐对差值表：instance/seed/scale/opponent/d_nominal/d_rc5，附带预算核对。"""
     nom = io.load_analysis("v3_nominal")
     rc = io.load_analysis("v3_rc")
     df = nom.merge(rc[["instance", "method", "seed", "rc5"]],
                    on=["instance", "method", "seed"], how="inner", validate="one_to_one")
     assert len(df) == 1800, f"逐 run 行数 {len(df)} != 1800"
-    # 分析层 CSV 用短前缀（nominal/pessimistic/…），统一换回池 config 的长标签
     df["method"] = df.method.map(io.PREFIX_METHOD)
     assert df.method.notna().all(), "分析层出现未知方法前缀"
     assert set(df.method) == set(io.METHODS), sorted(set(df.method))
-    # 预算口径：所有 run 的 cap 都是 9000·N，实际解码量不超支（sampled_wc 因代数块
-    # 不整除预算，个别 run 略低于 cap，约 0.2%，不是超支）
     cap = 9000 * df.n_target
     assert (df.actual_decode_evals <= cap).all(), "实际解码量超过 9000·N 预算"
     short = float((cap - df.actual_decode_evals).max() / cap.max())
     assert short < 0.01, f"预算利用率缺口过大: {short:.3%}"
 
-    ref = df.groupby("instance").best_nominal.max()      # best-known，不是已证最优
-    df["ref"] = df.instance.map(ref)
-    df["loss"] = 100.0 * (df.ref - df.best_nominal) / df.ref
-    return df
+    w = df.pivot_table(index=["instance", "seed", "n_target"], columns="method",
+                       values=["best_nominal", "rc5"])
+    rows = []
+    for opp in OPPONENTS:
+        dx = w["best_nominal"][opp] - w["best_nominal"][REFERENCE]
+        dy = w["rc5"][opp] - w["rc5"][REFERENCE]
+        for (inst, seed, n), x, y in zip(w.index, dx.to_numpy(), dy.to_numpy()):
+            rows.append({"instance": inst, "seed": seed, "n_target": n,
+                         "opponent": opp, "d_nominal": float(x), "d_rc5": float(y)})
+    out = pd.DataFrame(rows)
+    assert len(out) == 300 * len(OPPONENTS)
+    return out
 
 
 def mstyle(method: str) -> dict:
@@ -65,65 +73,67 @@ def mstyle(method: str) -> dict:
 
 
 def scatter_panel(ax, sub, n_target: int):
-    for method in io.METHODS:                            # 1) 逐 run 小点
-        s = sub[sub.method == method]
-        ax.plot(s.loss, s.rc5, ls="", marker="o", ms=1.3, mec="none",
-                mfc=style.METHOD[method]["color"], alpha=0.22, zorder=1)
-    for method in io.METHODS:                            # 2) 实例中位点
-        s = sub[sub.method == method]
-        g = s.groupby("instance")[["loss", "rc5"]].median()
-        st = mstyle(method)
-        ax.plot(g.loss, g.rc5, ls="", ms=3.2, mew=0.7, alpha=0.9, zorder=3,
-                marker=st["marker"], mfc=st["mfc"], mec=st["mec"])
-    for method in io.METHODS:                            # 3) 方法中位 + IQR
-        s = sub[sub.method == method]
-        x, y = s.loss.to_numpy(float), s.rc5.to_numpy(float)
-        xm, ym = float(np.median(x)), float(np.median(y))
-        xq = np.quantile(x, [0.25, 0.75])
-        yq = np.quantile(y, [0.25, 0.75])
-        st = mstyle(method)
+    robust = sub[sub.opponent != "nominal_kcea"]
+    x_all = sub.d_nominal.to_numpy(float)
+    y_rob = robust.d_rc5.to_numpy(float)
+    xpad = 0.08 * max(float(x_all.max() - x_all.min()), 0.4)
+    ypad = 0.10 * float(y_rob.max() - y_rob.min())
+    xlim = (float(x_all.min()) - xpad, float(x_all.max()) + xpad)
+    ylim = (float(y_rob.min()) - ypad, float(y_rob.max()) + ypad)
+
+    ax.axhline(0.0, color="#555555", lw=style.LW_REF, ls="--", zorder=1)
+    ax.axvline(0.0, color="#555555", lw=style.LW_REF, ls="--", zorder=1)
+    for opp in OPPONENTS:
+        if opp == "nominal_kcea":
+            continue
+        s = sub[sub.opponent == opp]
+        spec = style.METHOD[opp]
+        ax.plot(s.d_nominal, s.d_rc5, ls="", marker=spec["marker"], ms=1.7,
+                mfc=spec["color"], mec="none", alpha=0.22, zorder=2)
+        xm, ym = float(s.d_nominal.median()), float(s.d_rc5.median())
+        xq = np.quantile(s.d_nominal, [0.25, 0.75])
+        yq = np.quantile(s.d_rc5, [0.25, 0.75])
+        st = mstyle(opp)
         ax.errorbar([xm], [ym], xerr=[[xm - xq[0]], [xq[1] - xm]],
-                    yerr=[[ym - yq[0]], [yq[1] - ym]], fmt=st["marker"], ms=6.5,
-                    mfc=st["mfc"], mec=st["mec"], mew=1.0, ecolor=style.METHOD[method]["color"],
-                    elinewidth=0.9, capsize=2.0, capthick=0.9, zorder=5)
-    if n_target == 100:
-        ax.axhline(CAP_100, color=C["grey"], lw=style.LW_REF, ls="--", zorder=2)
-        ax.text(X_MAX - 0.4, CAP_100 - 0.12, f"ceiling {CAP_100:.1f}", fontsize=8,
-                ha="right", va="top", color="#555555")
-    ax.set_xlim(-0.4, X_MAX)
-    ax.set_xticks([0, 4, 8, 12, 16])
+                    yerr=[[ym - yq[0]], [yq[1] - ym]], fmt=st["marker"], ms=5.4,
+                    mfc=st["mfc"], mec=st["mec"], mew=1.1,
+                    ecolor=spec["color"], elinewidth=1.2, capsize=2.0,
+                    capthick=1.2, zorder=5)
+
+    # nominal 池的 RC5 差值全部在画面之下：沿下边框标出横轴位置与中位数
+    s = sub[sub.opponent == "nominal_kcea"]
+    col = style.METHOD["nominal_kcea"]["color"]
+    ax.plot(s.d_nominal, np.full(len(s), ylim[0]), ls="", marker="^", ms=2.4,
+            mfc=col, mec="none", alpha=0.45, clip_on=False, zorder=3)
+
+    ax.set_xlim(*xlim)
+    ax.set_ylim(*ylim)
     ax.set_title(f"{n_target} targets", fontsize=9, pad=4)
+    ax.grid(True, axis="both")
 
 
 def main():
-    style.require_batch()
+    style.require_analysis()
     style.QA_DIR.mkdir(parents=True, exist_ok=True)
-    df = load_runs()
+    df = load_pairs()
 
-    fig = plt.figure(figsize=(style.DOUBLE_COL, 72 * style.MM))
-    gs = fig.add_gridspec(1, 3, left=0.068, right=0.99, bottom=0.31, top=0.90, wspace=0.26)
+    fig = plt.figure(figsize=(style.DOUBLE_COL, 58 * style.MM))
+    gs = fig.add_gridspec(1, 3, left=0.068, right=0.995, bottom=0.20, top=0.80, wspace=0.28)
     axes = [fig.add_subplot(gs[0, i]) for i in range(3)]
     for i, (ax, n) in enumerate(zip(axes, io.SCALES)):
         scatter_panel(ax, df[df.n_target == n], n)
-        ys = df.loc[df.n_target == n, "rc5"]
-        pad = 0.05 * float(ys.max() - ys.min())
-        ax.set_ylim(float(ys.min()) - pad, float(ys.max()) + pad)
-        style.panel_tag(ax, f"({chr(ord('a') + i)})", dx=-0.02, dy=1.02)
-    axes[0].set_ylabel("RC$_5$ (targets)")
+        style.panel_tag(ax, f"({chr(ord('a') + i)})", dx=-0.02, dy=1.06)
+    axes[0].set_ylabel("$\\mathrm{RC}_5$ difference vs BCREA (band)")
 
-    n_runs = "/".join(str(int((df.n_target == n).sum())) for n in io.SCALES)
-    fig.text(0.53, 0.185,
-             f"nominal loss vs best-known reference (%)   ·   $n$ = {n_runs} runs",
+    fig.text(0.53, 0.045, "Nominal-best difference vs BCREA (band)",
              ha="center", va="center", fontsize=9)
-    order = [0, 3, 1, 4, 2, 5]      # ncol=3 按列填充：排成两行三列后仍是方法顺序
-    handles = [Line2D([], [], ls="", ms=6.0, label=style.METHOD[io.METHODS[k]]["label"],
-                      marker=mstyle(io.METHODS[k])["marker"],
-                      mfc=mstyle(io.METHODS[k])["mfc"],
-                      mec=mstyle(io.METHODS[k])["mec"], mew=0.9)
-               for k in order]
-    fig.legend(handles=handles, loc="lower center", ncol=3, fontsize=8,
-               bbox_to_anchor=(0.53, 0.01), frameon=False, handletextpad=0.5,
-               columnspacing=1.4, labelspacing=0.45)
+    handles = [Line2D([], [], ls="", ms=5.0, label=style.METHOD[m]["label"],
+                      marker=mstyle(m)["marker"], mfc=mstyle(m)["mfc"],
+                      mec=mstyle(m)["mec"], mew=0.9)
+               for m in OPPONENTS]
+    fig.legend(handles=handles, loc="upper center", ncol=5, fontsize=8,
+               bbox_to_anchor=(0.53, 0.995), frameon=False, handletextpad=0.35,
+               handlelength=1.2, columnspacing=0.9, borderaxespad=0.0)
 
     require_matplotlib_panel_alignment(
         fig, json_out=str(style.QA_DIR / "fig4_comparison.alignment.json"),
@@ -133,11 +143,14 @@ def main():
 
     for n in io.SCALES:
         sub = df[df.n_target == n]
-        print(f"[fig4] N={n}: runs={len(sub)} loss% max={sub.loss.max():.1f} "
-              f"median={sub.loss.median():.2f}")
-        for m in io.METHODS:
-            s = sub[sub.method == m]
-            print(f"       {m:22s} loss={s.loss.median():5.2f}%  rc5={s.rc5.median():6.2f}")
+        print(f"[fig4] N={n}: pairs per opponent={len(sub) // len(OPPONENTS)}")
+        for m in OPPONENTS:
+            s = sub[sub.opponent == m]
+            print(f"       {m:22s} d_nominal med={s.d_nominal.median():6.2f}  "
+                  f"d_rc5 med={s.d_rc5.median():6.2f}  "
+                  f"RC5 W/L/T={int((s.d_rc5 < -1e-9).sum())}/"
+                  f"{int((s.d_rc5 > 1e-9).sum())}/{int((s.d_rc5.abs() <= 1e-9).sum())}"
+                  " (from BCREA's perspective)")
 
 
 if __name__ == "__main__":

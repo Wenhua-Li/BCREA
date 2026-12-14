@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
-"""Fig. S1 名义等价带的相对极差在 16 格 (δ,Γ) 网格上的分布（v3 批次）。
+"""Fig. S1 名义容差容差带内最坏退化相对离散度的 16 格评估网格（v3 批次）。
 
-图级主张：名义等价带内的最坏目标极差随扰动强度 δ 与预算 Γ 单调增大；
-主工作点 d30_g2 的三规模中位数 4.3 / 3.2 / 9.7 %（与正文 Table III 同源同值）。
+rel_spread 使用冻结实现的 spread_deg / best：容差容差带内各方案最坏退化的极差除以
+池内名义最优。主要设置 d30_g2 的三规模中位数为 4.3 / 3.2 / 9.7%。离散度随 Γ
+增加；随 δ 在 30% 以内总体增强，之后部分规模饱和或略降，不能写成全程单调。
 数据契约：
 - 20261013_v3_analysis/v3_grid.csv（28800 行 = 16 格 × 30 实例 × 10 种子 × 6 方法）；
-  只取 method=nominal 的 rel_spread（= 等价带内最坏目标极差 / 名义最优，见 core.robust_metrics.cell_metrics）。
-- 每格取跨单元中位数（单元 = 实例 × 种子，n = 160/70/70），与 Table III 的口径一致；
-  旧版用均值且 vmax=12 截断 100 目标的最大格，本版全局共享色标、不截断。
-运行：py -3.11 code/figure/figS1_grid.py
+  只取 method=nominal 的 rel_spread（见 core.robust_metrics.cell_metrics）。
+- 每格取跨实例—种子对中位数（n = 160/70/70），与 Table III 同口径；
+  三规模共享色标，不截断最大格。
+运行：py -3.11 figures/figS1_grid.py
 """
 import style
 style.apply()
@@ -42,7 +43,7 @@ def load_grid() -> dict[int, np.ndarray]:
 
 
 def main():
-    style.require_batch()
+    style.require_analysis()
     style.QA_DIR.mkdir(parents=True, exist_ok=True)
     mats = load_grid()
     vmax = max(float(np.nanmax(M)) for M in mats.values()) * 1.001   # 全局色标，不截断
@@ -60,14 +61,14 @@ def main():
         ax.set_xticks(range(len(GAMMAS)), ["1", "2", "3", "C"])
         ax.get_xticklabels()[-1].set_color("#777777")
         ax.set_yticks(range(len(DELTAS)), [f"{d:.1f}" for d in DELTAS])
-        ax.set_xlabel(r"budget $\Gamma$")
+        ax.set_xlabel(r"degradation budget $\Gamma$")
         ax.set_title(f"{n} targets", fontsize=9, pad=6)
         ax.tick_params(length=0)
         ax.grid(False)
         for spine in ax.spines.values():
             spine.set_visible(False)
         if k == 0:
-            ax.set_ylabel(r"degradation $\delta$")
+            ax.set_ylabel(r"degradation level $\delta$")
         row, col = TRAIN_CELL
         ax.add_patch(Rectangle((col - 0.5, row - 0.5), 1, 1, fill=False, ec="#000000",
                                lw=1.4, zorder=5))

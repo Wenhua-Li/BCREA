@@ -1,8 +1,19 @@
 __pycache__/
 *.pyc
+.pytest_cache/
 figures/build/
+
+# Generated tables, figures and manuscript build products.
 paper/
 *.aux
 *.log
 *.out
+*.blg
+*.bbl
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# Large raw records are regenerated locally; processed results remain tracked.
+data/results/20261013_v3/
 .DS_Store

@@ -1,17 +1,16 @@
 # -*- coding: utf-8 -*-
-"""v3 协议单元测试（2026-10-13，"锁配置"阶段）。
+"""v3 锁定协议的回归测试。
 
 覆盖：
-  1. 预算不超支：bcrea / nsga2 / sampled_wc 给了 --decode-budget 后 actual_decode_evals ≤ 预算；
-     kcea 非种群整数倍预算不超支，整数倍（100x/1000x 口径）轨迹不变。
-  2. band/strict 标签：no_downgrade=False→bcrea_band，True→bcrea_strict（不再用含糊的 bcrea_v0）。
-  3. 训练掩码存档：config 里 train_masks 与 stratified_masks 现算一致。
-  4. greedy_rc_select：默认（不传 decs）与旧纯贪心逐点一致；传 decs 时 RC 并列按结构距离破平。
-  5. 不可行扰动搜索：新实例在悲观/角点退化下允许目标完全打不到；[0,0] 占位按失败处理，
-     与 exp_robust 的扰动评估语义一致。
-  6. 任务清单数量：主池 30×6×10=1800、扫描每池一条=1800、reopt 基础清单 6×66×10=3960
-     （生成器口径；正式批次按 2026-10-15 拍板用 5 种子 = 1980 条，见
-     tasks_20261013_v3_reopt_5seed.txt）；预算 D=9000·N。
+  1. 解码预算：BCREA / NSGA-II / sampled_wc 的 actual_decode_evals 不超过 decode_budget；
+     KCEA 在非种群整数倍预算下不超支，整数倍 nominal FE 的轨迹保持不变。
+  2. 方法标签：no_downgrade=False→bcrea_band，True→bcrea_strict。
+  3. 评分掩码存档：config.train_masks 与 stratified_masks 的确定性重算一致。
+  4. 覆盖抽取：默认纯贪心保持历史行为；提供 decs 时仅用 Hamming 距离对 RC 并列破平。
+  5. 不可行扰动搜索：退化后无可行交战组合的目标按失败处理，与 run_pool_scan.py 的
+     扰动评估语义一致。
+  6. 任务清单数量：pools 30×6×10=1800、scans 每池一条=1800、reopt 基础清单
+     6×66×10=3960；正式批次使用 5 种子子集，共 1980 条，预算 D=9000·N。
 
 跑法（仓库根）：PYTHONPATH=. python tests/test_v3_protocol.py
 """
@@ -35,7 +34,7 @@ BUDGET = 290      # 非整数倍：初始 24*(1+4)=120，每代 120；只够 1 �
 def _tiny_problem():
     """确定可复现的 12 目标小场景（gen_scenarios 同一采样器，失败即报错换不了种子）。"""
     enemy, rounds, bad = _draw_repair(12, "tight", 8101)
-    assert len(bad) == 0, f"小场景重试 {rounds} 轮后仍有打不到的目标：{bad.tolist()}"
+    assert len(bad) == 0, f"小场景重试 {rounds} 轮后仍有无法交战的目标：{bad.tolist()}"
     return SWTAProblem(enemy, DefenseParams())
 
 
@@ -163,7 +162,7 @@ def test_greedy_tie_break():
     assert tb == [0, 2], tb                          # 并列里挑结构最远的 2 号
     assert r6.robust_coverage(S, plain) == r6.robust_coverage(S, tb), "破平不许牺牲 RC"
 
-    # extract_menu 小函数：扫描 JSON + 池 decs → 固定菜单
+    # extract_menu 小函数：扫描 JSON + 池 decs → 固定方案子集
     scan = {"nominal": {"eq_idx": [0, 1, 2, 3]},
             "cells": {"d30_g2": {"objsS": S.tolist()}}}
     menu = r6.extract_menu(scan, decs, m=2)
@@ -172,7 +171,7 @@ def test_greedy_tie_break():
 
 
 def test_infeasible_perturbed_search():
-    """扰动后有目标完全打不到时，搜索按发射失败继续；默认口径仍视为上游错误。"""
+    """扰动后有目标完全无法交战时，搜索按发射失败继续；默认口径仍视为上游错误。"""
     nominal = _tiny_problem()
     base = DefenseParams()
     n_r, n_c = base.n_radar, r6.n_components(base)

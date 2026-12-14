@@ -1,6 +1,6 @@
-"""SWTA 解码器（前作 CalObj.m 的移植）：把分配方案解码成任务序列并算目标值。
+"""SWTA 构造式解码器（前作 CalObj.m 的移植）：将分配方案解码为任务序列并计算名义目标。
 
-方案表示：decs[k, t, 0]=第 k 发由哪部发射车打目标 t，decs[k, t, 1]=制导雷达。
+方案表示：decs[k, t, 0]=第 k 轮使用的发射单元，decs[k, t, 1]=制导雷达。
 下标一律 0 基。解码顺序 = problem.target_ind（飞行时间短的目标先处理）。
 
 与 MATLAB 原码的两处有意偏差（2026-10-02 移植时核定，其余全部照抄）：
@@ -31,7 +31,7 @@ class Task:
 
     target: int  # 目标下标（0 基）
     round_: int  # 第几发（0 基）
-    launcher: int  # 发射车下标
+    launcher: int  # 发射单元下标
     radar: int  # 制导雷达下标
     row: int  # 用了概率表第几行（0 基；行越靠后命中概率越低）
     p_kill: float
@@ -56,7 +56,7 @@ def _matlab_round(x: np.ndarray | float) -> np.ndarray | float:
 
 
 def evaluate(problem: SWTAProblem, decs: np.ndarray, infeasible_ok: bool = False) -> EvalResult:
-    """解码一个方案。decs 形状 (K, N, 2)。只访问该目标可选组合里的（发射车, 雷达）对。
+    """解码一个方案。decs 形状 (K, N, 2)。只访问该目标可选组合里的（发射单元, 雷达）对。
 
     infeasible_ok=False（默认，行为不变）：decs 出现不可行对视为上游 bug，抛 ValueError。
     infeasible_ok=True（扰动评估用）：参数缩水后"原可行的对变不可行"是预期行为，
@@ -99,7 +99,7 @@ def evaluate(problem: SWTAProblem, decs: np.ndarray, infeasible_ok: bool = False
                     fail[t, k:] = True
                     continue
                 # decs 里出现了该目标可选组合之外的对：构造方案的上游出了问题
-                raise ValueError(f"目标{t}第{k}发分配了不可行的 (发射车{launcher}, 雷达{radar})")
+                raise ValueError(f"目标{t}第{k}发分配了不可行的 (发射单元{launcher}, 雷达{radar})")
 
             row = 0
             if k > 0:

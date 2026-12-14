@@ -44,12 +44,11 @@ def finding(check_id: str, level: str, message: str, evidence: Iterable[str] = (
     return Finding(check_id, level, message, list(evidence))
 
 
-# 本项目的绘图规范（code/figure/STYLE.md）与通用预检默认值有四处结构性冲突。
-# --project-style 只豁免下列四条，输出里保留豁免说明；其余检查照旧生效。
-# 理由同步记录在 code/figure/build/QA_NOTES.md。
+# figures/STYLE.md 与通用预检默认值有四处结构性差异。
+# --project-style 只豁免下列四条，其余检查照常生效。
 PROJECT_STYLE_EXEMPTIONS: dict[str, str] = {
     "FONT-FAMILY": (
-        "项目字体是 Times 族（STYLE.md 第二节第 3 条），由 style.py 集中设置；"
+        "项目字体是 Times 族，由 style.py 集中设置；"
         "图脚本不设本地字体，通用检查只认 Arial/Helvetica/sans-serif"
     ),
     "EDITABLE-TEXT": (
@@ -57,12 +56,11 @@ PROJECT_STYLE_EXEMPTIONS: dict[str, str] = {
         "通用检查要求 svg.fonttype='none' + pdf.fonttype=42 双设"
     ),
     "EXPORT-VECTOR": (
-        "导出统一走 style.save()：PDF 进 paper/figures/、PNG 预览进 build/；"
+        "导出统一走 style.save()：PDF 进 paper/figures/、PNG 预览进 figures/build/；"
         "图脚本里没有字面量 .svg 导出可被通用检查识别"
     ),
     "EXPORT-RASTER": (
-        "项目用 300 dpi PNG 预览，不产出 TIFF 提交光栅（STYLE.md 第九节第 1 条）；"
-        "通用检查要求 TIFF"
+        "项目用 300 dpi PNG 预览，不产出 TIFF 提交光栅；通用检查要求 TIFF"
     ),
 }
 

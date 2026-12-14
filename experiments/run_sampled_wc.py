@@ -1,13 +1,13 @@
-"""外部基线：采样鲁棒优化（scenario approach / robust counterpart 式鲁棒 EA）。
+"""采样最坏情况鲁棒优化基线（sampled worst-case optimization）。
 
-鲁棒优化文献的标准做法：适应度 = 不确定集合采样 M 个场景上的**最坏目标值**，
-直接进化鲁棒解（不含名义目标、不含带机制）——回答审稿人"标准鲁棒 EA 不就够了？"。
-与 BCREA 的区别：BCREA 保持名义收敛、只在名义等价带内引入鲁棒信号；
-本基线把全部选择压力放在最坏情形上（预期：鲁棒但名义 visibly 差、带内密度低）。
+选择适应度为 M 个分层扰动实现上的最坏目标值，并直接以该适应度驱动进化搜索。
+该基线不使用名义容差带，全部选择压力作用于采样最坏适应度；名义目标与实际解码计数
+单独记录，名义质量由公共参考另行评估。BCREA 则在名义容差内施加鲁棒选择压力。
 
-算子复用 core.kcea；FE 口径默认 1000·N（论文口径），总解码量=(M+1)×FE，双口径报告。
+变异算子复用 core.kcea。正式任务按统一 decode_budget 计数；旧 CLI 路径使用 nominal
+FEs，总解码量另按 (M+1) 倍评分成本及结尾复核成本记录。
 
-服务器任务行样例：
+任务行样例（仓库根，演示旧 --fes 接口）：
   PYTHONPATH=. $PYTHON experiments/run_sampled_wc.py --scenario data/scenarios/tevc/Info_enemy_1.mat \
       --seed 1 --fes 1000x --m-scen 16 --delta 0.3 --gamma 2 --out <结果目录>/robwc_i1_s01.npz
 """
@@ -78,8 +78,7 @@ def run_sampled_wc(nominal: SWTAProblem, scen_probs: list[SWTAProblem], seed: in
             for w in idx:
                 new.kdg[w] = off.kdg[w]
                 new.tasks[w] = off.tasks[w]
-        # 缓存一致性：未被替换的行保留父代适应度（旧版整包 fit=fit_off，
-        # 未替换父代的缓存对应另一份编码——评审 GPT-B3）
+        # 缓存一致性：未替换的行保留父代适应度及其对应编码
         fit = np.where(replace, fit_off, fit)
         pop = new
         trace.append(float(fit.max()))
@@ -99,12 +98,12 @@ def run_sampled_wc(nominal: SWTAProblem, scen_probs: list[SWTAProblem], seed: in
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="采样鲁棒优化基线（worst-case over M scenarios）")
+    ap = argparse.ArgumentParser(description="采样最坏情况鲁棒优化基线（M 个分层扰动实现）")
     ap.add_argument("--scenario", required=True)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--fes", default="1000x")
     ap.add_argument("--decode-budget", type=int, default=None,
-                    help="真实解码总预算（v3 统一口径）；给了就按它卡终止，--fes 仅作名义参考")
+                    help="实际解码总预算；设置后据此终止，--fes 仅作 nominal FE 参考")
     ap.add_argument("--m-scen", type=int, default=16)
     ap.add_argument("--delta", type=float, default=0.30)
     ap.add_argument("--gamma", type=int, default=2)
@@ -134,7 +133,7 @@ def main() -> None:
         out, decs=pop.decs, objs=objs0, fit_wc=fit, trace=trace,
         config=json.dumps({**cfgd, "scenario": str(args.scenario), "n_target": n_t}),
     )
-    print(f"robwc 池完成：N={n_t} 池={len(pop)} 鲁棒适应度最优={fit.max():.4f} 名义最优={objs0.max():.4f} "
+    print(f"采样最坏情况候选池完成：N={n_t} 规模={len(pop)} 鲁棒适应度最优={fit.max():.4f} 名义最优={objs0.max():.4f} "
           f"真实解码={cfgd['actual_decode_evals']}/{cfgd['decode_budget']} "
           f"用时={elapsed:.0f}s -> {out}", flush=True)
 

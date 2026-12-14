@@ -1,24 +1,22 @@
-"""v3 统一实验任务清单生成器（2026-10-13，已批准方案"锁配置"阶段产物）。
+"""v3 锁定协议的任务清单生成器；只生成命令和 manifest，不启动实验。
 
-只生成清单，不启动任务。三套清单 + manifest：
+三套清单：
+  pools  候选池：30 实例 × 6 方法 × 10 种子 = 1800 条
+  scans  公共评估网格：每个候选池一条 run_pool_scan.py 命令，
+         δ∈{0.1,0.2,0.3,0.4} × Γ∈{1,2,3,12}，共 1800 条；主单元为 d30_g2
+  reopt  实现重解：6 代表实例 × C(12,2)=66 个 Γ=2 实现 × 5 种子 = 1980 条
+         正式清单为 tasks_20261013_v3_reopt_5seed.txt，使用 run_corner_pool.py。
+         reopt_tasks() 仍生成 10 种子基础清单（3960 条），供协议测试和历史兼容；
+         正式批次使用其中 5 种子子集，二者不得混为同一实验批次。
 
-  pools  主池：30 实例 × 6 方法 × 10 种子 = 1800 条
-  scans  扫描：每个池一条 exp_robust（δ∈{0.1,0.2,0.3,0.4} × Γ∈{1,2,3,12} 全网格，
-         主单元 d30_g2 在其中）= 1800 条
-  reopt  真实模式重解框架：6 代表实例 × C(12,2)=66 个 Γ=2 模式 × **5 种子 = 1980 条**
-         （2026-10-15 拍板从 10 种子砍到 5 种子，执行清单见 tasks_20261013_v3_reopt_5seed.txt；
-         复用 exp_corner_pool.py：在实现的扰动模式问题上用 KCEA 重求解）。
-         注意 reopt_tasks() 仍按 10 种子生成基础清单（3960 条），测试核对的是这个基础口径；
-         正式批次用的 5 种子子集，两者不可混为一批。
-
-统一口径（可复现、预算可比、标签不可混）：
-  - 共同真实解码预算 D = 9000·N（N=24/48/100 → 216000/432000/900000）；
-    KCEA 系每个体 1 次解码 → --fes 9000x；BCREA/NSGA-II K=8（9×FE）、sampled_wc M=16（17×FE）
-    → --decode-budget D（按真实解码量卡终止，不超支）。
-  - BCREA/NSGA-II：K=8、scen_seed=9001、分层采样、δ=.3、Γ=2、eps=.005；
-    sampled_wc：M=16、scen_seed=9101、分层。
-  - 实例：原 12 个 TEVC（Info_enemy_1..10=24 目标、11=48、100=100，服务器相对路径
-    data/scenarios/tevc/...）+ v3 新生成 18 个（data/scenarios/generated/gen*_*.mat，种子 8001 起）。
+统一协议：
+  - 共同解码预算 D = 9000·N（N=24/48/100 → 216000/432000/900000）；
+    KCEA 每个体 1 次解码 → --fes 9000x；BCREA/NSGA-II K=8（每个体 9 次解码）、
+    sampled_wc M=16（每个体 17 次解码）→ --decode-budget D，按实际解码计数终止。
+  - BCREA/NSGA-II：K=8、scen_seed=9001、分层评分、δ=.3、Γ=2、eps=.005；
+    sampled_wc：M=16、scen_seed=9101、分层评分。
+  - 实例：12 个基准实例（Info_enemy_1..10=24 目标、11=48、100=100）+
+    18 个生成实例（data/scenarios/generated/gen*_*.mat，种子 8001 起）。
 
 跑法（仓库根）：
   PYTHONPATH=. python experiments/make_tasks.py     # 生成 data/tasks/tasks_20261013_v3_*.txt + manifest
@@ -52,7 +50,7 @@ REOPT_INSTANCES = ["gen24_conc_01", "gen24_disp_01",
 SEEDS = range(1, 11)
 DELTA, GAMMA = 0.3, 2
 RES = "data/results/20261013_v3"
-N_COMP = 12          # 不确定分量数（6 雷达 + 6 发射车）
+N_COMP = 12          # 能力分量数（6 个雷达探测范围 + 6 个发射单元交战边界）
 REOPT_GAMMA = 2      # 真实模式 = Γ=2 的 C(12,2)=66 个分量对
 
 

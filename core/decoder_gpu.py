@@ -5,7 +5,7 @@
 处理整池，消除"逐目标·逐组合"的小 kernel 发射开销（那是上一版 CuPy 实现的瓶颈）。
 
 语义对齐（与 decoder.py 的 CPU 实现同口径，逐项对照移植）：
-  - 弹药限制 → 概率表查询 → 轮间时间窗行扫描（含 t_cap=目标飞行秒数上限）→
+  - 发射单元配额 → 概率表查询 → 轮间时间窗行扫描（含 t_cap=目标飞行秒数上限）→
     preT/换雷达约束 → 雷达通道占用 → 失败传播 fail[t, k:]；
     infeasible_ok=True 的"表缺失按失败处理"是默认行为；
   - 通道占用不存稠密 colsum（nS≈1001，逐线程存不下），改为每个体记录已接任务
@@ -323,9 +323,9 @@ def _problem_tables(problem) -> dict:
     """把 SWTAProblem 的概率表/参数摊平成定长张量（CPU numpy，随后按需上卡）。
 
     布局：
-      offs/tlens: (N,J,R) int32——每个 (目标, 发射车, 雷达) 的表在扁平数组里的起点与行数；
+      offs/tlens: (N,J,R) int32——每个 (目标, 发射单元, 雷达) 的表在扁平数组里的起点与行数；
       tab_p/tab_tl/tab_tk: 扁平行 [P, 发射时刻, 命中时刻]。
-    其余为按部/按类型的参数展开（弹药上限、通道上限、通道占用系数）。
+    其余为按部/按类型的参数展开（发射单元配额上限、通道上限、通道占用系数）。
     """
     cached = getattr(problem, "_gpu_tables", None)
     if cached is not None:
@@ -571,6 +571,6 @@ def evaluate_batch(problem, decs_pool, infeasible_ok: bool = False,
                 if int(raw["bad_cnt"][i]) > 0:
                     t, k, j, r = (int(raw["bad_t"][i]), int(raw["bad_k"][i]),
                                   int(raw["bad_j"][i]), int(raw["bad_r"][i]))
-                    raise ValueError(f"目标{t}第{k}发分配了不可行的 (发射车{j}, 雷达{r})")
+                    raise ValueError(f"目标{t}第{k}发分配了不可行的 (发射单元{j}, 雷达{r})")
         out.extend(_rebuild(problem, decs, s, e, raw, with_tasks=True))
     return out
