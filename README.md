@@ -1,7 +1,8 @@
-# BCREA: Plan Subsets for Air-Defense SWTA under Budgeted Capability Degradation
+# BCREA: Evolutionary Optimization of Robust Plan Subsets for Air-Defense SWTA
 
-Code and analysis data for the paper *"Plan Subsets for Air-Defense Sensor-Weapon-Target
-Assignment under Budgeted Capability Degradation"* (Science China Information Sciences submission).
+Code and analysis data for the paper *"Evolutionary Optimization of Robust Plan Subsets
+for Air-Defense Sensor-Weapon-Target Assignment under Budgeted Capability Degradation"*
+(Science China Information Sciences submission).
 
 BCREA (Band-confined Coverage-driven Robustness-aware Evolutionary Algorithm) is an
 evolutionary algorithm for constructing candidate pools and selecting plan subsets for
